@@ -136,7 +136,10 @@ async fn query_github(variables: repo_view::Variables) -> Result<repo_view::Resp
         std::env::var("GITHUB_API_TOKEN").expect("Missing GITHUB_API_TOKEN env var");
 
     // Prepare the TLS client config
-    let tls = rustls::ClientConfig::builder()
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_native_roots()
         .unwrap()
         .with_no_client_auth();

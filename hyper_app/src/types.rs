@@ -630,28 +630,6 @@ impl Config {
             Config::Rust => "Rust",
         }
     }
-    pub fn name(&self) -> &'static str {
-        match self {
-            Config::Any => "Any",
-            Config::MavenJava => "Java",
-            Config::MakeCpp => "Cpp",
-            Config::C => "C",
-            Config::Python => "Python",
-            Config::Typescript => "Typescript",
-            Config::Rust => "Rust",
-        }
-    }
-    pub fn full_name(&self) -> &'static str {
-        match self {
-            Config::Any => "Any",
-            Config::MavenJava => "MavenJava",
-            Config::MakeCpp => "MakeCpp",
-            Config::C => "C",
-            Config::Python => "Python",
-            Config::Typescript => "Typescript",
-            Config::Rust => "Rust",
-        }
-    }
 }
 impl Config {
     pub(crate) fn show_combo_box(

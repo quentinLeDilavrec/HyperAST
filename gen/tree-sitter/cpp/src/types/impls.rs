@@ -52,6 +52,7 @@ impl TsEnabledTS for TStore {
         Type::Directory
     }
 
+    #[cfg(feature = "ts")]
     fn language() -> tree_sitter::Language {
         crate::language()
     }

@@ -678,6 +678,7 @@ where
     fn spaces() -> Self::Ty2;
     fn file() -> Self::Ty2;
     fn directory() -> Self::Ty2;
+    #[cfg(feature = "ts")]
     fn language() -> tree_sitter::Language;
 }
 

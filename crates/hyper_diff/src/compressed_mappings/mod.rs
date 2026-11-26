@@ -43,7 +43,8 @@ where
     type Idx = P::Item;
     type P = P;
 
-    type R<'a> = &'a SimpleCompressedMapping<IdM, P>
+    type R<'a>
+        = &'a SimpleCompressedMapping<IdM, P>
     where
         Self: 'a;
 

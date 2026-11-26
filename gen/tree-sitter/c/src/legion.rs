@@ -428,8 +428,7 @@ where
 
         let hashable = &metrics.hashs.most_discriminating();
 
-        let label_id = label
-            .map(|l| self.stores.label_store.get_or_insert(l));
+        let label_id = label.map(|l| self.stores.label_store.get_or_insert(l));
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
         let insertion = self.stores.node_store.prepare_insertion(hashable, eq);
@@ -461,9 +460,7 @@ where
                 label_store: &self.stores.label_store,
                 node_store,
             };
-            acc.precomp_queries |= self
-                .more
-                .match_precomp_queries(stores, &acc, label);
+            acc.precomp_queries |= self.more.match_precomp_queries(stores, &acc, label);
             let children_is_empty = acc.simple.children.is_empty();
 
             let mut dyn_builder = subtree_builder::<TS>(interned_kind);

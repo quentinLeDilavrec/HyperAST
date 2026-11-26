@@ -159,9 +159,17 @@ impl CompressedCompo for ByteLen {
     {
         unsafe { ptr.unerase_ref_unchecked::<ByteLen>(tid) }
             .cloned()
-            .or_else(|| unsafe { ptr.unerase_ref_unchecked::<ByteLenU8>(tid) }.map(ByteLenU8::decompresses))
-            .or_else(|| unsafe { ptr.unerase_ref_unchecked::<ByteLenU32>(tid) }.map(ByteLenU32::decompresses))
-            .or_else(|| unsafe { ptr.unerase_ref_unchecked::<ByteLenU16>(tid) }.map(ByteLenU16::decompresses))
+            .or_else(|| {
+                unsafe { ptr.unerase_ref_unchecked::<ByteLenU8>(tid) }.map(ByteLenU8::decompresses)
+            })
+            .or_else(|| {
+                unsafe { ptr.unerase_ref_unchecked::<ByteLenU32>(tid) }
+                    .map(ByteLenU32::decompresses)
+            })
+            .or_else(|| {
+                unsafe { ptr.unerase_ref_unchecked::<ByteLenU16>(tid) }
+                    .map(ByteLenU16::decompresses)
+            })
             .unwrap_or_else(|| unreachable!())
         // if tid == TypeId::of::<ByteLenU8>() {
         //     unsafe { ptr.deref::<ByteLenU8>() }.decompresses()

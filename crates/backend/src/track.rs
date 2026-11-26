@@ -473,12 +473,8 @@ fn handle_tracked(
             let _ = nodes;
             (src, Ok(next))
         }
-        MappingResult::Direct { src, matches } => {
-            (src, Ok(matches))
-        }
-        MappingResult::Missing { src, fallback } => {
-            (src, Err(fallback))
-        }
+        MappingResult::Direct { src, matches } => (src, Ok(matches)),
+        MappingResult::Missing { src, fallback } => (src, Err(fallback)),
     };
     let (src, intermediary) = shift_piece(*commit, tracking.source.take(), src, repo);
     let compute_time = tracking.now.elapsed().as_secs_f64();

@@ -159,8 +159,7 @@ impl QueryStep {
 
     pub(crate) fn supertype_symbol(&self) -> Option<crate::Symbol> {
         use crate::Symbol;
-        (self.supertype_symbol != Symbol::END)
-            .then_some(self.supertype_symbol)
+        (self.supertype_symbol != Symbol::END).then_some(self.supertype_symbol)
     }
     pub(crate) fn is_wildcard(&self) -> bool {
         use crate::Symbol;

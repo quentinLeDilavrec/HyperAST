@@ -36,7 +36,7 @@ impl<'repo> crate::processing::erased::PreparedCommitProc for PreparedMakeCommit
         let h = prepro
             .processing_systems
             .commit_proc_mut::<MakeProcessorHolder>();
-        let handle = self.handle.try_into().unwrap();
+        let handle = self.handle;
         let oid = self.commit_builder.commit_oid();
         let commit = self.commit_builder.finish(root_full_node.id);
         let prev = h.with_parameters_mut(handle).commits.insert(oid, commit);

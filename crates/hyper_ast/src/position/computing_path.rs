@@ -3,11 +3,7 @@
 use crate::types::{Childrn as _, WithChildren as _};
 use crate::types::{HyperAST, LendT, WithSerialization};
 
-pub fn child_by_name<'store, HAST>(
-    stores: &'store HAST,
-    x: HAST::IdN,
-    name: &str,
-) -> Option<(HAST::IdN, usize)>
+pub fn child_by_name<HAST>(stores: &HAST, x: HAST::IdN, name: &str) -> Option<(HAST::IdN, usize)>
 where
     HAST: HyperAST,
 {
@@ -63,8 +59,8 @@ where
     Some((d, p))
 }
 
-pub fn child_at_offsets<'a, 'store, HAST>(
-    stores: &'store HAST,
+pub fn child_at_offsets<HAST>(
+    stores: &HAST,
     mut d: HAST::IdN,
     path: impl Iterator<Item = HAST::Idx>,
 ) -> Option<HAST::IdN>
@@ -142,6 +138,6 @@ where
     use crate::position::computing_path::child_at_path_with_offsets;
     let (file_node, path) = child_at_path_with_offsets(stores, root, file).unwrap();
     let (node, offsets_in_file) = resolve_range(file_node, start, end, stores);
-    let offsets = path.into_iter().chain(offsets_in_file.into_iter());
+    let offsets = path.into_iter().chain(offsets_in_file);
     (node, offsets.collect())
 }

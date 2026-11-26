@@ -31,6 +31,7 @@ impl<'b, Mea: Measurement> WithSetup for B<'b, Mea> {
 
 const RANGE: usize = 10;
 
+#[allow(clippy::const_is_empty)] // the routine filter list is meant to be edited, empty accepts all
 fn bottomup_group(c: &mut Criterion) {
     let only_summarize = c.resummarize;
     let Ok(throughput_kind) = c.throughput.parse();

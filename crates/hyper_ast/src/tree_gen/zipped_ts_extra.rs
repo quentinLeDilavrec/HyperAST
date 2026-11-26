@@ -215,7 +215,7 @@ impl<'stores, TS, T, Acc> TsTreeGen<'stores, 'static, TS, NoOpExtra<T, Acc>, tru
             line_break: "\n".as_bytes().to_vec(),
             dedup: None,
             stores,
-            extra: unsafe { std::mem::transmute(&raw mut EXTRA) },
+            extra: unsafe { &mut *(&raw mut EXTRA as *mut NoOpExtra<T, Acc>) },
         }
     }
 }
@@ -717,7 +717,7 @@ where
         // Some notable type can contain very different labels,
         // they might benefit from a particular storing (like a blob storage, even using git's object database )
         // eg. acc.simple.kind == Type::Comment and acc.simple.kind.is_literal()
-        let label_id = label.as_deref().map(|l| label_store.get_or_insert(l));
+        let label_id = label.map(|l| label_store.get_or_insert(l));
 
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
@@ -737,9 +737,7 @@ where
                     label_store: &*label_store,
                     node_store,
                 };
-                acc = self
-                    .extra
-                    .check_cache(stores, compressed_node, acc, label.as_deref())
+                acc = self.extra.check_cache(stores, compressed_node, acc, label)
             }
             self.extra.from_cache(compressed_node, move || FullNode {
                 global: global.simple(),
@@ -751,7 +749,7 @@ where
             })
         } else {
             let mut metrics = metrics.map_hashs(|h| h.build());
-            let own_line_count = super::newline_count(&label.as_deref());
+            let own_line_count = super::newline_count(&label);
             metrics.line_count += own_line_count;
 
             let byte_len = (acc.end_byte - acc.start_byte).try_into().unwrap();
@@ -792,7 +790,6 @@ where
             }
             .add_primary(&mut dyn_builder, interned_kind, label_id);
 
-            let label = label.as_deref();
             acc = self.extra.extra(stores, &mut dyn_builder, acc, label);
 
             let id = vacant.insert_built(dyn_builder.build());

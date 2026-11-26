@@ -49,7 +49,6 @@ impl Parameter {
     pub(crate) fn new(query: impl hyperast_tsquery::ArrayStr) -> Self {
         Self {
             query: Some(query.iter().collect()),
-            ..Default::default()
         }
     }
 }

@@ -83,11 +83,7 @@ impl<IdN: NodeId, Idx: PrimInt> StructuralPositionStore<IdN, Idx> {
         todo!()
     }
 
-    pub fn check_with<'store, HAST>(
-        &self,
-        stores: &'store HAST,
-        scout: &Scout<IdN, Idx>,
-    ) -> Result<(), String>
+    pub fn check_with<HAST>(&self, stores: &HAST, scout: &Scout<IdN, Idx>) -> Result<(), String>
     where
         HAST: HyperAST<IdN = IdN, Idx = Idx, Label = LabelIdentifier>,
         HAST::Idx: Debug,
@@ -136,7 +132,7 @@ impl<IdN: NodeId, Idx: PrimInt> StructuralPositionStore<IdN, Idx> {
         Ok(())
     }
 
-    pub fn check<'store, HAST>(&self, stores: &'store HAST) -> Result<(), String>
+    pub fn check<HAST>(&self, stores: &HAST) -> Result<(), String>
     where
         HAST: HyperAST<IdN = IdN::IdN>,
         HAST::Idx: Debug,

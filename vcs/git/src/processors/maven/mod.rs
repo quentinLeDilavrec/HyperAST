@@ -47,6 +47,7 @@ pub struct FullNode {
     pub precomp_queries: super::PrecompQueries,
     pub(crate) status: EnumSet<SemFlag>,
     // TODO even if almost everyone is using the defaults, use it
+    #[allow(dead_code)]
     pub(crate) ana: MavenPartialAnalysis,
 }
 

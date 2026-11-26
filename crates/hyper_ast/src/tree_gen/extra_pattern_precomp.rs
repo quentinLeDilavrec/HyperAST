@@ -50,6 +50,7 @@ impl Debug for PrecompQueries {
 }
 
 impl std::ops::AddAssign for PrecompQueries {
+    #[allow(clippy::suspicious_op_assign_impl)]
     fn add_assign(&mut self, other: Self) {
         self.0 |= other.0;
     }
@@ -115,8 +116,7 @@ where
     {
         use super::More;
         let cached = self._from_cache(id).unwrap();
-        acc.extra().0 |=
-            More::<HAST>::match_precomp_queries(&self.more, stores, &acc, label.as_deref());
+        acc.extra().0 |= More::<HAST>::match_precomp_queries(&self.more, stores, &acc, label);
         assert_eq!(cached.0, acc.extra().0);
         acc
     }
@@ -129,8 +129,7 @@ where
         label: Option<&str>,
     ) -> Self::Acc {
         use super::More;
-        acc.extra().0 |=
-            More::<HAST>::match_precomp_queries(&self.more, stores, &acc, label.as_deref());
+        acc.extra().0 |= More::<HAST>::match_precomp_queries(&self.more, stores, &acc, label);
         super::add_md_precomp_queries(dyn_builder, acc.extra().0);
         acc
     }

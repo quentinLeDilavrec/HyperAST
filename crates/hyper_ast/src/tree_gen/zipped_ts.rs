@@ -371,7 +371,7 @@ where
             // TODO for maximum resilience, should be handled by default, but it looks like a bug from TreeSitter.
         }
         if let Some(spacing) = spacing {
-            acc_node(self.make_space(global, &spacing).into());
+            acc_node(self.make_space(global, &spacing));
         }
         let label = if acc.labeled {
             let label = &text[acc.start_byte..acc.end_byte];
@@ -463,13 +463,13 @@ where
         let more = &mut self.more;
         let kind = acc.simple.kind;
         let interned_kind = TS::intern(kind);
-        let metrics = acc.metrics.finalize(&interned_kind, &label.as_deref());
+        let metrics = acc.metrics.finalize(&interned_kind, &label);
         let hashable = &metrics.hashs.most_discriminating();
 
         // Some notable type can contain very different labels,
         // they might benefit from a particular storing (like a blob storage, even using git's object database )
         // eg. acc.simple.kind == Type::Comment and acc.simple.kind.is_literal()
-        let label_id = label.as_deref().map(|l| label_store.get_or_insert(l));
+        let label_id = label.map(|l| label_store.get_or_insert(l));
 
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
@@ -497,7 +497,7 @@ where
             }
         } else {
             let mut metrics = metrics.map_hashs(|h| h.build());
-            let own_line_count = super::newline_count(&label.as_deref());
+            let own_line_count = super::newline_count(&label);
             metrics.line_count += own_line_count;
 
             let byte_len = (acc.end_byte - acc.start_byte).try_into().unwrap();
@@ -516,7 +516,7 @@ where
             dyn_builder.add(bytes_len);
 
             if More::ENABLED {
-                acc.precomp_queries |= more.match_precomp_queries(stores, &acc, label.as_deref());
+                acc.precomp_queries |= more.match_precomp_queries(stores, &acc, label);
                 add_md_precomp_queries(&mut dyn_builder, acc.precomp_queries);
             }
 

@@ -148,7 +148,7 @@ impl<T> PartialEq for PPHandle<T> {
 impl<T> Eq for PPHandle<T> {}
 impl<T> Clone for PPHandle<T> {
     fn clone(&self) -> Self {
-        PPHandle(self.0, self.1)
+        *self
     }
 }
 impl<T> Copy for PPHandle<T> {}

@@ -1,4 +1,4 @@
-pub(crate) fn only_parse_query_precomp<'a>(
+pub(crate) fn only_parse_query_precomp(
     precomputeds: &[&str],
     language: tree_sitter::Language,
 ) -> Result<hyperast_tsquery::Query, tree_sitter::QueryError> {

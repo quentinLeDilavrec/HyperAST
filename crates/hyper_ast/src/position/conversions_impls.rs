@@ -286,9 +286,7 @@ where
         };
 
         // # crate::position::resolve_range(file_node, start, end, stores);
-        let start = start;
         let mut offset = 0;
-        let mut x = x; // node
         // go down
         'down: loop {
             let mut no_s_idx = zero();

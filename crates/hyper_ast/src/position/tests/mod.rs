@@ -120,7 +120,7 @@ fn test_empty_file() {
     let tree = empty_file();
     let (stores, root) = tree_bytes_len_to_stores(tree);
     let path = [0, 0];
-    let x = child_at_offsets(&stores, root, path.clone().into_iter()).unwrap();
+    let x = child_at_offsets(&stores, root, path.into_iter()).unwrap();
     let r = stores.resolve(&x);
     let l = label(&stores.label_store, &r);
     dbg!(l);
@@ -142,7 +142,7 @@ fn test_dog_file() {
 
     let path = [0, 0, 4];
 
-    let x = child_at_offsets(&stores, root, path.clone().into_iter()).unwrap();
+    let x = child_at_offsets(&stores, root, path.into_iter()).unwrap();
     let r = stores.resolve(&x);
     dbg!(stores.resolve_type(&x));
     dbg!(r.try_bytes_len());

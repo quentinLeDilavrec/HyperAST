@@ -92,15 +92,15 @@ impl Clone for PerPattern<QueryPredicate> {
 
 impl Clone for PerPattern<(tree_sitter::QueryProperty, IsPositive)> {
     fn clone(&self) -> Self {
-        let inner = |x: &Box<[_]>| x.iter().map(|(x, b)| (qp_clone(x), *b)).collect();
-        Self(self.0.iter().map(inner).collect())
+        let inner = |x: &[_]| x.iter().map(|(x, b)| (qp_clone(x), *b)).collect();
+        Self(self.0.iter().map(|x| inner(x)).collect())
     }
 }
 
 impl Clone for PerPattern<tree_sitter::QueryProperty> {
     fn clone(&self) -> Self {
-        let inner = |x: &Box<[_]>| x.iter().map(qp_clone).collect();
-        Self(self.0.iter().map(inner).collect())
+        let inner = |x: &[_]| x.iter().map(qp_clone).collect();
+        Self(self.0.iter().map(|x| inner(x)).collect())
     }
 }
 

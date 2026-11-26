@@ -1365,7 +1365,7 @@ impl AnyType {
         erazed
             .unerase_ref::<TypeU16<L>>(tid)
             .map(|x| *x)
-            .map(|x| x.as_static().into())
+            .map(|x| x.as_static())
             .map(AnyType)
     }
 }

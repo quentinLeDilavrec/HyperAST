@@ -477,6 +477,7 @@ where
 
 #[doc(hidden)]
 #[cfg(feature = "legion")]
+#[allow(clippy::type_complexity)]
 pub fn _make_leaf<TS>(
     node_store: &mut crate::store::nodes::legion::NodeStoreInner,
     label_store: &mut crate::store::labels::LabelStore,

@@ -109,10 +109,10 @@ where
 
         let AccWithExtra(acc, DerivedDataPair(a, b)) = acc;
         let acc = (acc, a).into();
-        let acc = Extra::<HAST, _>::check_cache(&mut self.0, stores, id, acc, label.clone());
+        let acc = Extra::<HAST, _>::check_cache(&mut self.0, stores, id, acc, label);
         let (acc, a) = acc.into();
         let acc = (acc, b).into();
-        let acc = Extra::<HAST, _>::check_cache(&mut self.1, stores, id, acc, label.clone());
+        let acc = Extra::<HAST, _>::check_cache(&mut self.1, stores, id, acc, label);
         let (acc, b) = acc.into();
 
         assert_eq!(cached_a, a);
@@ -130,10 +130,10 @@ where
     ) -> Self::Acc {
         let AccWithExtra(acc, DerivedDataPair(a, b)) = acc;
         let acc = (acc, a).into();
-        let acc = Extra::<HAST, _>::extra(&mut self.0, stores, dyn_builder, acc, label.clone());
+        let acc = Extra::<HAST, _>::extra(&mut self.0, stores, dyn_builder, acc, label);
         let (acc, a) = acc.into();
         let acc = (acc, b).into();
-        let acc = Extra::<HAST, _>::extra(&mut self.1, stores, dyn_builder, acc, label.clone());
+        let acc = Extra::<HAST, _>::extra(&mut self.1, stores, dyn_builder, acc, label);
         let (acc, b) = acc.into();
         let acc = AccWithExtra(acc, DerivedDataPair(a, b));
         acc

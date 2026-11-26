@@ -4635,10 +4635,12 @@ dependencies = [
 name = "hyperast_tsquery"
 version = "0.5.0"
 dependencies = [
+ "cc",
  "hyperast",
  "libtest-mimic",
  "log",
  "num",
+ "object",
  "pretty_assertions",
  "ref-cast",
  "regex",

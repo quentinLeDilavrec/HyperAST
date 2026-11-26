@@ -1,3 +1,10 @@
+/// Mirror of tree-sitter's `Array(T)` macro (`lib/src/array.h`):
+/// ```c
+/// struct { T *contents; uint32_t size; uint32_t capacity; }
+/// ```
+///
+/// NOTE: `contents` is NULL while the array is empty, so never feed it directly
+/// to `slice::from_raw_parts`, go through [`Array::as_slice`].
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct Array<T> {
@@ -11,39 +18,30 @@ impl<T> Array<T> {
         self.size as usize
     }
 
+    pub(crate) fn as_slice(&self) -> &[T] {
+        if self.contents.is_null() {
+            // an empty tree-sitter array has no allocation
+            debug_assert_eq!(self.size, 0);
+            return &[];
+        }
+        debug_assert!(self.size <= self.capacity);
+        // SAFETY: the array is owned by a live `TSQuery` and `contents` points to
+        // `size` initialized elements.
+        unsafe { std::slice::from_raw_parts(self.contents, self.size as usize) }
+    }
+
     pub(crate) fn search_sorted_by<C: Ord, F: Fn(&T) -> C>(
         &self,
         f: F,
         needle: C,
     ) -> Option<usize> {
-        unsafe { std::slice::from_raw_parts(self.contents, self.size as usize) }
-            .binary_search_by_key(&needle, f)
-            .ok()
+        self.as_slice().binary_search_by_key(&needle, f).ok()
     }
 }
 
 impl<T> Array<T> {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> + '_ {
-        struct Iter<'a, T>(u32, &'a Array<T>);
-
-        impl<'a, T> Iterator for Iter<'a, T> {
-            type Item = &'a T;
-
-            fn next(&mut self) -> Option<Self::Item> {
-                if self.0 >= self.1.size {
-                    return None;
-                }
-                let r = unsafe { self.1.contents.add(self.0 as usize) };
-
-                self.0 += 1;
-
-                Some(unsafe { &(*r) })
-            }
-        }
-
-        assert!(self.size <= self.capacity);
-
-        Iter(0, self)
+        self.as_slice().iter()
     }
 }
 
@@ -51,25 +49,26 @@ impl<T, I: std::slice::SliceIndex<[T]>> std::ops::Index<I> for Array<T> {
     type Output = I::Output;
 
     fn index(&self, index: I) -> &Self::Output {
-        // assert!(index < self.size as usize);
-        // unsafe { self.contents.add(index).as_ref().unwrap() }
-        let contents = unsafe { std::slice::from_raw_parts(self.contents, self.size as usize) };
-        std::ops::Index::index(contents, index)
+        std::ops::Index::index(self.as_slice(), index)
     }
 }
 
 impl<T> std::ops::IndexMut<usize> for Array<T> {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        unsafe { self.contents.add(index).as_mut().unwrap() }
+        assert!(index < self.size as usize);
+        // SAFETY: bounds checked above, `contents` is non-null since `size > 0`
+        unsafe { &mut *self.contents.add(index) }
     }
 }
 
+/// Mirror of tree-sitter's `SymbolTable` (`lib/src/query.c`).
 #[repr(C)]
 pub(super) struct SymbolTable {
-    characters: Array<std::ffi::c_char>,
-    slices: Array<Slice>,
+    pub(super) characters: Array<std::ffi::c_char>,
+    pub(super) slices: Array<Slice>,
 }
 
+/// Mirror of tree-sitter's `Slice` (`lib/src/query.c`).
 #[repr(C)]
 #[derive(Debug)]
 pub(super) struct Slice {
@@ -78,23 +77,8 @@ pub(super) struct Slice {
 }
 
 impl SymbolTable {
-    pub(super) fn symbol_table_id_for_name(&self, name: &[std::ffi::c_char]) -> Option<usize> {
-        for i in 0..self.slices.len() {
-            let slice = &self.slices[i];
-            if slice.length as usize == name.len() {
-                // if unsafe {
-                //     libc::strncmp(
-                //         &self.characters[slice.offset as usize],
-                //         name.as_ptr(),
-                //         name.len(),
-                //     ) != 0
-                // }
-                if todo!() {
-                    return Some(i);
-                }
-            }
-        }
-        None
+    pub(super) fn len(&self) -> usize {
+        self.slices.len()
     }
 
     pub(super) fn symbol_table_name_for_id(&self, id: u16) -> &[std::ffi::c_char] {

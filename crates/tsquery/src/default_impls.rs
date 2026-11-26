@@ -12,6 +12,18 @@ impl<'a> TreeCursor<'a> {
     pub fn new(text: &'a [u8], cursor: tree_sitter::TreeCursor<'a>) -> Self {
         Self { text, cursor }
     }
+
+    // SAFETY: `tree_sitter::TreeCursor` is a newtype around `ffi::TSTreeCursor` (+ a `PhantomData`),
+    // the sizes are checked at compile time in `ffi_extra`.
+    // It is not `repr(transparent)` so that the first field is at offset 0 is not guaranteed,
+    // it is checked by the `tree_cursor_casts` test.
+    fn as_raw(&self) -> *const ffi::TSTreeCursor {
+        std::ptr::from_ref(&self.cursor).cast()
+    }
+
+    fn as_raw_mut(&mut self) -> *mut ffi::TSTreeCursor {
+        std::ptr::from_mut(&mut self.cursor).cast()
+    }
 }
 
 impl crate::WithField for TreeCursor<'_> {
@@ -30,27 +42,11 @@ impl<'a> Cursor for TreeCursor<'a> {
     type Node = tree_sitter::Node<'a>;
 
     fn goto_next_sibling_internal(&mut self) -> TreeCursorStep {
-        unsafe extern "C" {
-            pub fn ts_tree_cursor_goto_next_sibling_internal(
-                self_: *mut ffi::TSTreeCursor,
-            ) -> TreeCursorStep;
-        }
-        unsafe {
-            let s: *mut ffi::TSTreeCursor = std::mem::transmute(&mut self.cursor);
-            ts_tree_cursor_goto_next_sibling_internal(s)
-        }
+        unsafe { crate::ffi_extra::ts_tree_cursor_goto_next_sibling_internal(self.as_raw_mut()) }
     }
 
     fn goto_first_child_internal(&mut self) -> TreeCursorStep {
-        unsafe extern "C" {
-            pub fn ts_tree_cursor_goto_first_child_internal(
-                self_: *mut ffi::TSTreeCursor,
-            ) -> TreeCursorStep;
-        }
-        unsafe {
-            let s: *mut ffi::TSTreeCursor = std::mem::transmute(&mut self.cursor);
-            ts_tree_cursor_goto_first_child_internal(s)
-        }
+        unsafe { crate::ffi_extra::ts_tree_cursor_goto_first_child_internal(self.as_raw_mut()) }
     }
 
     fn goto_parent(&mut self) -> bool {
@@ -62,15 +58,12 @@ impl<'a> Cursor for TreeCursor<'a> {
     }
 
     fn parent_is_error(&self) -> bool {
-        unsafe extern "C" {
-            pub fn ts_tree_cursor_parent_node(self_: *const ffi::TSTreeCursor) -> ffi::TSNode;
-        }
         unsafe {
-            let s: *const ffi::TSTreeCursor = std::mem::transmute(&self.cursor);
-            let n = ts_tree_cursor_parent_node(s);
+            let n = crate::ffi_extra::ts_tree_cursor_parent_node(self.as_raw());
             if ffi::ts_node_is_null(n) {
                 return false;
             }
+            // SAFETY: `tree_sitter::Node` is `repr(transparent)` over `ffi::TSNode`
             let n: tree_sitter::Node = std::mem::transmute(n);
             n.is_error()
         }
@@ -91,7 +84,7 @@ impl<'a> Cursor for TreeCursor<'a> {
     #[inline]
     fn current_status(&self) -> TSStatus {
         unsafe {
-            let s: *const ffi::TSTreeCursor = std::mem::transmute(&self.cursor);
+            let s = self.as_raw();
             let mut field_id: ffi::TSFieldId = 0;
             let mut has_later_siblings: bool = false;
             let mut has_later_named_siblings: bool = false;

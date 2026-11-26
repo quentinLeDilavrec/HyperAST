@@ -19,6 +19,11 @@ regex = "1.10.5"
 
 ref-cast = "1.0" # help with transparent unit structs, it makes proper layout assertions
 
+[build-dependencies]
+# build.rs compiles a probe of tree-sitter's private C structs and reads its layout back
+cc = "1.2"
+object = { version = "0.36", default-features = false, features = ["read"] }
+
 [dev-dependencies]
 tree-sitter-java = { git = "https://github.com/quentinLeDilavrec/tree-sitter-java", version = "0.21.0", rev = "7699d4a296ca27fc14511bc75a1a899327f483fc" }
 tree-sitter-query = { git = "https://github.com/tree-sitter-grammars/tree-sitter-query", rev = "d25e8d183f319497b8b22a2a1585975b020da722", version = "0.3.0" }

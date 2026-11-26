@@ -939,7 +939,8 @@ impl Query {
 
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
         let ptr: *mut ffi::TSQuery = Self::init_tsquery(source, language)?;
-        let query: *mut super::ffi_extra::TSQuery = unsafe { std::mem::transmute(ptr) };
+        // SAFETY: see the layout checks in `ffi_extra`
+        let query: *mut super::ffi_extra::TSQuery = ptr.cast();
         let ptr = {
             struct TSQueryDrop(*mut ffi::TSQuery);
             impl Drop for TSQueryDrop {

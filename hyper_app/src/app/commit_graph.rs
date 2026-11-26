@@ -141,7 +141,7 @@ impl crate::HyperApp {
         let mut helper = ToPollHelper {
             ctx: ui.ctx(),
             repo_id,
-            r: r,
+            r,
             md_fetch: &mut self.data.fetched_commit_metadata,
             commit_slice,
             api_addr: &self.data.api_addr,

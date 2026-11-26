@@ -208,7 +208,7 @@ impl<'a, 'b> PatternParser<'a, 'b> {
                         patt,
                         captures,
                     } => Patt::Predicated {
-                        kind: kind,
+                        kind,
                         patt,
                         captures_with_predicates: captures
                             .into_iter()

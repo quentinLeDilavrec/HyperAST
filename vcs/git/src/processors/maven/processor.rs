@@ -343,7 +343,7 @@ pub fn make(mut acc: MavenModuleAcc, stores: &mut SimpleStores) -> FullNode {
         let status = acc.status;
         let ana = acc.ana;
         return FullNode {
-            id: id,
+            id,
             metrics,
             precomp_queries: acc.precomp_queries,
             status,

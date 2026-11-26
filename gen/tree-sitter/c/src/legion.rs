@@ -487,7 +487,7 @@ where
             self.md_cache.insert(
                 compressed_node,
                 MD {
-                    metrics: metrics,
+                    metrics,
                     precomp_queries: acc.precomp_queries,
                 },
             );

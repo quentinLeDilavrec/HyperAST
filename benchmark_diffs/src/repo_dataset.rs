@@ -41,9 +41,9 @@ pub const REPOSITORIES: &[InputRepo] = &[
 
 const fn java_repo(user: &'static str, name: &'static str, commit: &'static str) -> InputRepo {
     InputRepo {
-        user: user,
-        name: name,
-        commit: commit,
+        user,
+        name,
+        commit,
         config: JavaMaven,
         fetch: true,
     }
@@ -51,9 +51,9 @@ const fn java_repo(user: &'static str, name: &'static str, commit: &'static str)
 
 const fn cpp_repo(user: &'static str, name: &'static str, commit: &'static str) -> InputRepo {
     InputRepo {
-        user: user,
-        name: name,
-        commit: commit,
+        user,
+        name,
+        commit,
         config: CppMake,
         fetch: true,
     }

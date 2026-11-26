@@ -19,3 +19,6 @@
 # Direnv
 /.direnv/
 /result
+
+# Trunk generated static website for HyperAST
+/hyper_app/dist

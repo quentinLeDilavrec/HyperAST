@@ -800,7 +800,7 @@ where
     }
 
     pub fn next_match(&mut self) -> Option<QueryMatch<Cursor::Node>> {
-        if self.exec_state.finished_states.len() == 0 {
+        if self.exec_state.finished_states.is_empty() {
             if !self.advance(false) {
                 return None;
             }

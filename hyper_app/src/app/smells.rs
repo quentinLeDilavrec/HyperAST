@@ -879,7 +879,7 @@ pub(crate) fn show_smells_graph_config(
         if has_toggled_pin {
             egui_addon::force_layout::set_layout_state(ui, s, Some(_id.to_string()));
         }
-        if to_deselect.len() > 0 {
+        if !to_deselect.is_empty() {
             if to_deselect.len() > 1 {
                 to_deselect.sort();
                 to_deselect.reverse(); // avoids shifting this way

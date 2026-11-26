@@ -275,7 +275,7 @@ impl<MH: MakeHighlights>
             .flat_map(|mut section| {
                 let mut sections = vec![];
                 loop {
-                    if section.byte_range.len() == 0 {
+                    if section.byte_range.is_empty() {
                         return sections;
                     }
                     let mut f = |pos: usize,

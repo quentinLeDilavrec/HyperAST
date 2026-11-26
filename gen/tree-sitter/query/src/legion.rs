@@ -317,10 +317,10 @@ impl<'stores, TS: TsQueryEnabledTypeStore<HashedNodeRef<'stores, NodeIdentifier>
         let node_store = &mut self.stores.node_store;
         let label_store = &mut self.stores.label_store;
         let interned_kind = TS::intern(acc.simple.kind);
-        let metrics = acc.metrics.finalize(&interned_kind, &label.as_deref());
+        let metrics = acc.metrics.finalize(&interned_kind, &label);
         let hashable = &metrics.hashs.most_discriminating();
 
-        let label_id = label.as_deref().map(|l| label_store.get_or_insert(l));
+        let label_id = label.map(|l| label_store.get_or_insert(l));
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
         let insertion = node_store.prepare_insertion(&hashable, eq);
@@ -334,7 +334,7 @@ impl<'stores, TS: TsQueryEnabledTypeStore<HashedNodeRef<'stores, NodeIdentifier>
         } else {
             use hyperast::store::nodes::compo;
             let mut metrics = metrics.map_hashs(|h| h.build());
-            let own_line_count = tree_gen::newline_count(&label.as_deref());
+            let own_line_count = tree_gen::newline_count(&label);
             metrics.line_count += own_line_count;
 
             let mut dyn_builder = subtree_builder::<TS>(interned_kind);

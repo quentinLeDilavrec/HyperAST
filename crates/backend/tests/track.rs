@@ -86,7 +86,7 @@ fn test_track_at_path() -> Result<(), Box<dyn std::error::Error>> {
             panic!()
         }
     };
-    let matched_oid = r.matched[0].commit.clone();
+    let matched_oid = r.matched[0].commit;
     let path = TrackingAtPathParam {
         user: "official-stockfish".to_string(),
         name: "Stockfish".to_string(),
@@ -107,7 +107,7 @@ fn test_track_at_path() -> Result<(), Box<dyn std::error::Error>> {
             panic!()
         }
     };
-    let matched2_oid = r2.matched[0].commit.clone();
+    let matched2_oid = r2.matched[0].commit;
 
     let s = serde_json::to_string_pretty(&r);
     eprintln!("{}", s.unwrap());

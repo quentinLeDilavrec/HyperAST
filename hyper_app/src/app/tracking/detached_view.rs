@@ -112,7 +112,7 @@ fn ui_detached_nodes<'a>(
         };
         let src = &mut r.src;
         let src_rect = if let Some(rect) = result.element.get(src) {
-            rect.clone()
+            *rect
         } else {
             let id = ui.id().with(&src);
             let default_pos = (default_x + col_width / 2.0, i as f32 * 150.0);
@@ -943,7 +943,7 @@ fn all(
                 x.path == y.0.path,
                 x.range == y.0.range,
                 x.path_ids == y.0.path_ids,
-                pp(&Some(&*y.0)),
+                pp(&Some(y.0)),
                 y.0.path_ids,
             )
         })

@@ -182,7 +182,7 @@ fn only_set_throughput<Mea: Measurement>(
     );
     p.group.throughput(Throughput::Elements(throughput));
     p.group
-        .only_resumarize(BenchmarkId::new(&name, format!("{}", p.i.name)));
+        .only_resumarize(BenchmarkId::new(&name, p.i.name.to_string()));
 }
 
 /// Note: Inline if you want to control HyperAST construction and preparatory mapping computation
@@ -198,7 +198,7 @@ fn prep_subtree_and_bench<Mea: Measurement>(
 ) {
     let name = p.name.clone().unwrap();
     p.group.bench_with_input_prepared(
-        BenchmarkId::new(&name, format!("{}", p.i.name)),
+        BenchmarkId::new(&name, p.i.name.to_string()),
         &mut p.repositories,
         |group, repositories| {
             let mut throughput = 0;

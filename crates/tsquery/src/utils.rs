@@ -226,7 +226,7 @@ where
 }
 mod aa {
     fn f() {
-        vec![0].iter();
+        [0].iter();
     }
 }
 

@@ -201,8 +201,10 @@ pub fn subtree(
         let i = query.enabled_pattern_index(i).unwrap();
         counts[i as usize] += 1;
         for capture in m.captures.iter() {
-            captures.push(unsafe { std::mem::transmute(capture.node.pos.node()) });
-            name_i.push(unsafe { std::mem::transmute::<_, u16>(capture.index) });
+            captures.push(unsafe {
+                std::mem::transmute::<NodeIdentifier, u64>(capture.node.pos.node())
+            });
+            name_i.push(unsafe { std::mem::transmute::<CaptureId, u16>(capture.index) });
             pattern_i.push(i as u32);
         }
     }

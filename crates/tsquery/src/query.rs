@@ -159,17 +159,17 @@ impl QueryStep {
 
     pub(crate) fn supertype_symbol(&self) -> Option<crate::Symbol> {
         use crate::Symbol;
-        (Symbol::from(self.supertype_symbol) != Symbol::END)
-            .then_some(Symbol::from(self.supertype_symbol))
+        (self.supertype_symbol != Symbol::END)
+            .then_some(self.supertype_symbol)
     }
     pub(crate) fn is_wildcard(&self) -> bool {
         use crate::Symbol;
-        Symbol::from(self.symbol) == Symbol::WILDCARD_SYMBOL
+        self.symbol == Symbol::WILDCARD_SYMBOL
     }
 
     pub(crate) fn is(&self, symbol: crate::Symbol) -> bool {
         use crate::Symbol;
-        symbol == Symbol::from(self.symbol)
+        symbol == self.symbol
     }
 
     pub(crate) fn field(&self) -> Option<ffi::TSFieldId> {

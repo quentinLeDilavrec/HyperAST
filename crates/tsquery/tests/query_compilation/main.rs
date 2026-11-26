@@ -29,7 +29,7 @@ fn collect_tests() -> Result<Vec<Trial>, Box<dyn Error>> {
                         let err = format!("expected 'ir.txt' file, got: {}", name);
                         return Err(err.into());
                     } else if ir.is_some() {
-                        let err = format!("expected a single '.txt' file");
+                        let err = "expected a single '.txt' file".to_string();
                         return Err(err.into());
                     }
                     ir = Some(entry_path);

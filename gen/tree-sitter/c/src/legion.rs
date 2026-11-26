@@ -424,12 +424,11 @@ where
     ) -> <<Self as TreeGen>::Acc as Accumulator>::Node {
         let kind = acc.simple.kind;
         let interned_kind = TS::intern(kind);
-        let metrics = acc.metrics.finalize(&interned_kind, &label.as_deref());
+        let metrics = acc.metrics.finalize(&interned_kind, &label);
 
         let hashable = &metrics.hashs.most_discriminating();
 
         let label_id = label
-            .as_deref()
             .map(|l| self.stores.label_store.get_or_insert(l));
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
@@ -464,7 +463,7 @@ where
             };
             acc.precomp_queries |= self
                 .more
-                .match_precomp_queries(stores, &acc, label.as_deref());
+                .match_precomp_queries(stores, &acc, label);
             let children_is_empty = acc.simple.children.is_empty();
 
             let mut dyn_builder = subtree_builder::<TS>(interned_kind);

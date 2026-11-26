@@ -270,7 +270,7 @@ impl<'a> FetchedViewImpl<'a> {
 
         let show: FoldRet<_, _> = load_with_default_open
             .show_header(ui, |ui| {
-                let text = if supertyp.is_empty() || !self.aspects.ast.is_some() {
+                let text = if supertyp.is_empty() || self.aspects.ast.is_none() {
                     format!("{}:", kind)
                 } else {
                     format!("{}/{}:", supertyp, kind)
@@ -563,7 +563,7 @@ impl<'a> FetchedViewImpl<'a> {
             } else {
                 let mut label = egui::RichText::new(label).monospace();
                 let monospace = {
-                    let text = if supertyp.is_empty() || !self.aspects.ast.is_some() {
+                    let text = if supertyp.is_empty() || self.aspects.ast.is_none() {
                         format!("{}: ", kind)
                     } else {
                         format!("{}/{}: ", supertyp, kind)
@@ -596,7 +596,7 @@ impl<'a> FetchedViewImpl<'a> {
         } else {
             let add_contents = |ui: &mut egui::Ui| {
                 let action = {
-                    let text = if supertyp.is_empty() || !self.aspects.ast.is_some() {
+                    let text = if supertyp.is_empty() || self.aspects.ast.is_none() {
                         format!("{}: ", kind)
                     } else {
                         format!("{}/{}: ", supertyp, kind)
@@ -792,7 +792,7 @@ impl<'a> FetchedViewImpl<'a> {
 
         let mut rt = None;
         let text = || {
-            if supertyp.is_empty() || !self.aspects.ast.is_some() {
+            if supertyp.is_empty() || self.aspects.ast.is_none() {
                 format!("{}", kind)
             } else {
                 format!("{}/{}", supertyp, kind)

@@ -270,7 +270,7 @@ impl<'stores, TS: TsQueryEnabledTypeStore<HashedNodeRef<'stores, NodeIdentifier>
 
         let hashable = &metrics.hashs.most_discriminating();
 
-        let label_id = label.as_deref().map(|l| label_store.get_or_insert(l));
+        let label_id = label.map(|l| label_store.get_or_insert(l));
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
         let insertion = node_store.prepare_insertion(&hashable, eq);

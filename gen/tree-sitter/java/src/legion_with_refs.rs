@@ -753,7 +753,7 @@ where
 
         let hashable = &metrics.hashs.most_discriminating();
 
-        let label_id = label.as_deref().map(|label| {
+        let label_id = label.map(|label| {
             // Some notable type can contain very different labels,
             // they might benefit from a particular storing (like a blob storage, even using git's object database )
             // eg. acc.simple.kind == Type::Comment and acc.simple.kind.is_literal()
@@ -789,7 +789,7 @@ where
                 &insertion,
             );
             let mut metrics = metrics.map_hashs(|h| h.build());
-            let own_line_count = tree_gen::newline_count(&label.as_deref());
+            let own_line_count = tree_gen::newline_count(&label);
             metrics.line_count += own_line_count;
 
             let byte_len = (acc.end_byte - acc.start_byte).try_into().unwrap();
@@ -807,11 +807,11 @@ where
             dyn_builder.add(bytes_len);
 
             if More::ENABLED {
-                acc.precomp_queries |= more.match_precomp_queries(stores, &acc, label.as_deref());
+                acc.precomp_queries |= more.match_precomp_queries(stores, &acc, label);
                 tree_gen::add_md_precomp_queries(&mut dyn_builder, acc.precomp_queries);
             }
             if More::GRAPHING {
-                more.compute_tsg(stores, &acc, label.as_deref()).unwrap();
+                more.compute_tsg(stores, &acc, label).unwrap();
             }
 
             if acc.stmt_count > 0 {
@@ -1062,7 +1062,7 @@ where
                     tree_gen::add_md_precomp_queries(&mut dyn_builder, acc.precomp_queries);
                 }
                 if More::GRAPHING {
-                    more.compute_tsg(stores, &acc, label.as_deref()).unwrap();
+                    more.compute_tsg(stores, &acc, label).unwrap();
                 }
                 #[cfg(feature = "impact")]
                 reference_analysis::add_md_ref_ana(

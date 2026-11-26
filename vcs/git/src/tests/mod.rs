@@ -458,7 +458,7 @@ fn test_java_at_path() {
     let rw = all_commits_between(&handle.repo, before, after).unwrap();
     let rw = rw.take(2).map(|x| x.unwrap());
     let r = rw
-        .map(|oid| {
+        .inspect(|&oid| {
             let builder = crate::preprocessed::CommitBuilder::start(&handle.repo, oid);
             let processor_map = &mut preprocessed.processor.processing_systems;
             dbg!(&processor_map);
@@ -470,7 +470,6 @@ fn test_java_at_path() {
             let _id = commit_processor
                 .prepare_processing_at_path(&handle.repo, builder, path, handle.config)
                 .process(&mut preprocessed.processor);
-            oid
         })
         .collect::<Vec<_>>();
     dbg!(r.len());

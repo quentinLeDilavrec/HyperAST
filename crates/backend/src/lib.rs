@@ -64,6 +64,7 @@ pub struct AppState {
     pr_cache: RwLock<std::collections::HashMap<commit::Param, pull_requests::RawPrData>>,
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for AppState {
     fn default() -> Self {
         Self {

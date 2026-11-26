@@ -208,12 +208,12 @@ impl TypeSys {
     pub fn display_with_macros(&self) -> impl Display {
         struct DisplayWithMacros<'a>(&'a TypeSys);
         impl<'a> Display for DisplayWithMacros<'a> {
+            #[allow(clippy::print_in_format_impl)]
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 let toks = crate::generate_types2::process_types_into_tokens(self.0);
                 let res = syn::parse_file(&toks.to_string())
-                    .map_err(|err| {
-                        eprintln!("{}", toks.to_string());
-                        err
+                    .inspect_err(|_| {
+                        eprintln!("{}", toks);
                     })
                     .unwrap();
                 write!(f, "{}", prettyplease::unparse(&res))

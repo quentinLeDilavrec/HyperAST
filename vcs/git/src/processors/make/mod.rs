@@ -174,10 +174,10 @@ impl crate::preprocessed::CommitProcessor<MakeProc> for crate::preprocessed::Rep
         use crate::Processor;
         use crate::processors::make::MakeModuleAcc;
         use crate::processors::make::make_processor::MakeProcessor;
-        let root_full_node = MakeProcessor::<true, false, MakeModuleAcc>::prepare(
+
+        MakeProcessor::<true, false, MakeModuleAcc>::prepare(
             repository, self, dir_path, name, tree_oid, handle, t,
         )
-        .process();
-        root_full_node
+        .process()
     }
 }

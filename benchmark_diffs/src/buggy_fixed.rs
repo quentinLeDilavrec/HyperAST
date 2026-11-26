@@ -559,15 +559,13 @@ mod test {
             let tree_gen = &mut tree_gen;
             let full_node1 = {
                 let tree = parse_xml(buggy.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk())
             };
             let full_node2 = {
                 let tree = parse_xml(fixed.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk())
             };
             (full_node1, full_node2)
         };
@@ -668,15 +666,13 @@ mod test {
             let tree_gen = &mut tree_gen;
             let full_node1 = {
                 let tree = parse_xml(buggy.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk())
             };
             let full_node2 = {
                 let tree = parse_xml(fixed.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk())
             };
             (full_node1, full_node2)
         };
@@ -780,15 +776,13 @@ mod test {
             let tree_gen = &mut tree_gen;
             let full_node1 = {
                 let tree = parse_xml(buggy.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk())
             };
             let full_node2 = {
                 let tree = parse_xml(fixed.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk())
             };
             (full_node1, full_node2)
         };
@@ -1079,15 +1073,13 @@ mod test {
             let tree_gen = &mut tree_gen;
             let full_node1 = {
                 let tree = parse_xml(buggy.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk())
             };
             let full_node2 = {
                 let tree = parse_xml(fixed.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk())
             };
             (full_node1, full_node2)
         };
@@ -1169,15 +1161,13 @@ mod test {
             let tree_gen = &mut tree_gen;
             let full_node1 = {
                 let tree = parse_xml(buggy.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), buggy.as_bytes(), tree.walk())
             };
             let full_node2 = {
                 let tree = parse_xml(fixed.as_bytes());
-                let full_node1 =
-                    tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk());
-                full_node1
+
+                tree_gen.generate_file("".as_bytes(), fixed.as_bytes(), tree.walk())
             };
             (full_node1, full_node2)
         };

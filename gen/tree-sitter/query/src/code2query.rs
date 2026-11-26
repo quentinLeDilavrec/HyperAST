@@ -1610,7 +1610,8 @@ where
             acc
         },
     );
-    let by_metric = ParallelIterator::reduce(
+
+    ParallelIterator::reduce(
         by_metric,
         BTreeMap::<M, Vec<(IdNQ, TR)>>::default,
         |mut acc, b| {
@@ -1619,8 +1620,7 @@ where
             }
             acc
         },
-    );
-    by_metric
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1976,8 +1976,8 @@ where
     let query = qgen::PP::<_, _>::new(&query_store, query_bis.unwrap()).to_string();
     let query = format!("{} {}", query, PerLabel(per_label.clone()));
     println!("\nThe generified query:\n{}", query);
-    let query = crate::search::ts_query2(&mut query_store, query.as_bytes());
-    query
+
+    crate::search::ts_query2(&mut query_store, query.as_bytes())
 }
 
 // TODO remove LabelH, no_fmt_gen already guaranties identity by ignoring leaves holding formatting information
@@ -2046,8 +2046,8 @@ fn simp_focus(
             use crate::Type::NamedNode;
             let new_q = query_tree_gen.build_then_insert(query, NamedNode, None, new_q);
             use crate::Type::Program;
-            let new_q = query_tree_gen.build_then_insert(query, Program, Some(mty_l), vec![new_q]);
-            new_q
+
+            query_tree_gen.build_then_insert(query, Program, Some(mty_l), vec![new_q])
         })
         .collect()
 }
@@ -2779,8 +2779,8 @@ pub fn semi_interactive_poset_build<P>(
                 let rms = b.removesall_par_par(&mut active, cid);
                 let rms = if phase == Phase::AdvRemovesAll {
                     let rms = b.repair_par(rms);
-                    let rms = b.norm_caps(rms);
-                    rms
+
+                    b.norm_caps(rms)
                 } else {
                     rms
                 };
@@ -2808,8 +2808,8 @@ pub fn semi_interactive_poset_build<P>(
             // }
             let rms = if phase == Phase::AdvRemovesEach {
                 let rms = b.repair_par(rms);
-                let rms = b.norm_caps(rms);
-                rms
+
+                b.norm_caps(rms)
             } else {
                 rms
             };

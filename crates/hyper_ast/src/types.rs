@@ -1222,8 +1222,8 @@ pub trait HyperAST: for<'a> AstLending<'a> {
     }
     fn resolve(&self, id: &Self::IdN) -> <Self as AstLending<'_>>::RT {
         let ns = self.node_store();
-        let n = ns.resolve(id);
-        n
+
+        ns.resolve(id)
     }
     fn resolve_lang(
         &self,

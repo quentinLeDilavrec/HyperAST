@@ -2224,10 +2224,7 @@ fn show_either_side<MH: MakeHighlights>(
                 ))
             });
 
-            ui.fonts(|f| {
-                let galley = f.layout_job(layout_job);
-                galley
-            })
+            ui.fonts(|f| f.layout_job(layout_job))
         };
         let noop = ui.painter().add(egui::Shape::Noop);
         let scroll = egui::scroll_area::ScrollArea::both().show(ui, |ui| {

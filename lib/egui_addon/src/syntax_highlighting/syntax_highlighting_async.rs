@@ -205,14 +205,11 @@ pub fn highlight(
     // type HighlightCache = cache::IncrementalCache<IncrementalHighlightLayout, Highlighter>;
     type HighlightCache = cache::IncrementalCache<Incremental, IncrementalSpawner>;
 
-    let res = ctx.memory_mut(|mem| {
+    ctx.memory_mut(|mem| {
         mem.caches
             .cache::<HighlightCache>()
             .get(ctx, (theme, code.as_str(), language))
-    });
-
-    // drop(aaa);
-    res
+    })
 }
 
 /// slight modifications to egui's Framecache

@@ -26,8 +26,8 @@ pub fn resolve<'hast, HAST: HyperAST>(
 ) -> LendT<'hast, HAST> {
     let n = pos.node();
     use hyperast::types::NodeStore;
-    let n = stores.node_store().resolve(&n);
-    n
+
+    stores.node_store().resolve(&n)
 }
 
 pub fn is_visible<HAST: HyperAST>(

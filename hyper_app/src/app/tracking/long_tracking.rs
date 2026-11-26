@@ -289,8 +289,7 @@ impl<'a> LongTrackingResultsImpl<'a> {
         let spacing: egui::Vec2 = (0.0, 0.0).into();
         let mut w_state = State::load(ui.ctx(), w_id);
         let col_width = if long_tracking.results.len() <= 2 {
-            let width = ui.available_width() / long_tracking.results.len() as f32;
-            width
+            ui.available_width() / long_tracking.results.len() as f32
         } else if let Some(w_state) = w_state {
             w_state.width
         } else {
@@ -1873,7 +1872,7 @@ pub(crate) fn prepare_export(
         .map(|x| x.1.into_iter().map(&mut tr).collect::<Vec<_>>())
         .collect::<Vec<_>>();
 
-    let res = Res {
+    Res {
         tracking_results,
         manual_rm_links: manual_rm_links
             .iter()
@@ -1886,8 +1885,7 @@ pub(crate) fn prepare_export(
         code_ranges,
         extras,
         pp: pp_map,
-    };
-    res
+    }
 }
 
 #[cfg(feature = "process_mining")]

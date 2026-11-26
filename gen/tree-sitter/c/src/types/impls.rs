@@ -302,8 +302,8 @@ impl HyperType for Type {
 
     fn as_static(&self) -> &'static dyn HyperType {
         let t = <C as hyperast::types::Lang<Type>>::to_u16(*self);
-        let t = <C as hyperast::types::Lang<Type>>::make(t);
-        t
+
+        <C as hyperast::types::Lang<Type>>::make(t)
     }
 
     fn as_static_str(&self) -> &'static str {

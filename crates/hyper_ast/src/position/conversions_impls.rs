@@ -47,7 +47,8 @@ where
         let mut builder: B::SB1<O> = if let Some((len, rows)) = inner {
             use building::SetLineSpan;
             let mut builder = builder.set(len).set(rows);
-            let builder = loop {
+
+            loop {
                 let Some(aaa) = iter.next() else {
                     use bottom_up::SetRoot;
                     return builder.set_root(prev_x);
@@ -107,8 +108,7 @@ where
                     let l = stores.label_store().resolve(b.get_label_unchecked());
                     break bottom_up::ReceiveDirName::push(builder, l);
                 }
-            };
-            builder
+            }
         } else {
             builder.transit()
         };

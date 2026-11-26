@@ -79,10 +79,9 @@ impl NodeStoreInner {
             ..
         } = self;
         let hash = make_hash(hasher, hashable);
-        let entry = dedup.raw_entry_mut().from_hash(hash, |symbol| {
-            let r = eq(backend.entry_ref(*symbol).unwrap());
-            r
-        });
+        let entry = dedup
+            .raw_entry_mut()
+            .from_hash(hash, |symbol| eq(backend.entry_ref(*symbol).unwrap()));
         PendingInsert(entry, (hash, self))
     }
 }
@@ -96,8 +95,7 @@ impl NodeStore {
         let Self { dedup, inner } = self;
         let hash = make_hash(&inner.hasher, hashable);
         let entry = dedup.raw_entry().from_hash(hash, |symbol| {
-            let r = eq(inner.internal.entry_ref(*symbol).unwrap());
-            r
+            eq(inner.internal.entry_ref(*symbol).unwrap())
         });
         entry.map(|x| *x.0)
     }

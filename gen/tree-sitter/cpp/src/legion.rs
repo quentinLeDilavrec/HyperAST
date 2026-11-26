@@ -671,14 +671,14 @@ where
                     .matches(std::str::from_utf8(line_break).expect("use a proper utf8 line break"))
                     .count();
                 let line_count = num::cast(line_count).expect("too many newlines");
-                let metrics = SubTreeMetrics {
+
+                SubTreeMetrics {
                     size: 1,
                     height: 0,
                     size_no_spaces: 1, // TODO eval
                     hashs: hashs(),
                     line_count,
-                };
-                metrics
+                }
             }
         };
         Local {

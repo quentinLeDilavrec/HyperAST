@@ -738,7 +738,7 @@ impl<'a> FetchedViewImpl<'a> {
         }
         self.prefill_cache = Some(prefill);
 
-        let action = if resp.1.drag_stopped() {
+        if resp.1.drag_stopped() {
             Action::Keep
         } else if resp.1.clicked() {
             Action::Clicked(self.path.to_vec())
@@ -752,8 +752,7 @@ impl<'a> FetchedViewImpl<'a> {
                     .then(|| Action::SerializeKind(kind))
             })
             .unwrap_or_default()
-        };
-        action
+        }
     }
 
     pub(super) fn ui_typed_impl2(

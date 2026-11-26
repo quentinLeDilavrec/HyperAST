@@ -973,7 +973,7 @@ where
             return Ok(indent);
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => {
                 out.write_str(&kind.to_string())?;
                 Err(IndentedAlt::NoIndent)
@@ -1002,8 +1002,7 @@ where
                 out.write_str(s)?;
                 Err(IndentedAlt::NoIndent)
             }
-        };
-        r
+        }
     }
 }
 impl<IdN, HAST, const SPC: bool> IndentedSerializer<'_, '_, IdN, HAST, Json, SPC>
@@ -1051,7 +1050,7 @@ where
             });
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => {
                 out.write_str("\"")?;
                 out.write_str(&escape(&kind.to_string()))?;
@@ -1095,8 +1094,7 @@ where
                 out.write_str("\"}")?;
                 Err(IndentedAlt::NoIndent)
             }
-        };
-        r
+        }
     }
 }
 
@@ -1187,7 +1185,7 @@ where
             return Ok(indent);
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => {
                 out.write_str(&kind.to_string())?;
                 Err(IndentedAlt::NoIndent)
@@ -1216,8 +1214,7 @@ where
                 out.write_str(s)?;
                 Err(IndentedAlt::NoIndent)
             }
-        };
-        r
+        }
     }
 }
 impl<IdN, HAST, const SPC: bool> IndentedSerializer2<'_, IdN, HAST, Json, SPC>
@@ -1265,7 +1262,7 @@ where
             });
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => {
                 out.write_str("\"")?;
                 out.write_str(&escape(&kind.to_string()))?;
@@ -1309,8 +1306,7 @@ where
                 out.write_str("\"}")?;
                 Err(IndentedAlt::NoIndent)
             }
-        };
-        r
+        }
     }
 }
 
@@ -1387,7 +1383,7 @@ where
             return Ok(());
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => out.write_str(&kind.to_string()),
             (label, Some(children)) => {
                 if let Some(label) = label {
@@ -1407,8 +1403,7 @@ where
                 out.write_str(s)?;
                 Ok(())
             }
-        };
-        r
+        }
     }
 }
 
@@ -1437,7 +1432,7 @@ where
             return Ok(());
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => {
                 write!(out, "\"{}\"", escape(&kind.to_string()))?;
                 Ok(())
@@ -1471,7 +1466,6 @@ where
                 write!(out, "({}=\"{}\")", escape(&kind.to_string()), escape(s))?;
                 Ok(())
             }
-        };
-        r
+        }
     }
 }

@@ -40,8 +40,8 @@ fn parse_unchecked<'b: 'stores, 'stores>(
 ) -> FNode {
     let tree = tree_sitter_parse(content.as_bytes());
     let mut java_tree_gen = JavaTreeGen::new(stores, md_cache);
-    let full_node1 = java_tree_gen.generate_file(name.as_bytes(), content.as_bytes(), tree.walk());
-    full_node1
+
+    java_tree_gen.generate_file(name.as_bytes(), content.as_bytes(), tree.walk())
 }
 
 // TODO make it vcs/files or a module of hyperast (it will also serve as an example)

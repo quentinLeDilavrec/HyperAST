@@ -402,8 +402,8 @@ where
         let xx = TTreeCursor(cursor);
         let acc = handle_file_bounds(self, text, xx, &mut global, init, Self::make_space);
         let label = Some(std::str::from_utf8(name).unwrap());
-        let full_node = self.make(&mut global, acc, label);
-        full_node
+
+        self.make(&mut global, acc, label)
     }
 }
 
@@ -499,10 +499,9 @@ where
             }
         };
 
-        let full_node = FullNode {
+        FullNode {
             global: global.simple(),
             local,
-        };
-        full_node
+        }
     }
 }

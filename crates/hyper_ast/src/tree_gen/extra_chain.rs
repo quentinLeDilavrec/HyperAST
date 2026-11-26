@@ -135,8 +135,8 @@ where
         let acc = (acc, b).into();
         let acc = Extra::<HAST, _>::extra(&mut self.1, stores, dyn_builder, acc, label);
         let (acc, b) = acc.into();
-        let acc = AccWithExtra(acc, DerivedDataPair(a, b));
-        acc
+
+        AccWithExtra(acc, DerivedDataPair(a, b))
     }
 
     fn _to_cache(

@@ -621,8 +621,8 @@ pub fn simple_add_node<L: FlexPayload + Clone>(
     label: L,
 ) -> NodeIndex {
     let n1 = label;
-    let n1 = g.add_node(n1);
-    n1
+
+    g.add_node(n1)
 }
 pub fn simple_set_node_label<L: FlexPayload + Clone>(
     g: &mut petgraph::stable_graph::StableGraph<L, ()>,
@@ -638,8 +638,8 @@ pub fn simple_add_edge<L: FlexPayload + Clone>(
     n2: NodeIndex,
 ) -> petgraph::graph::EdgeIndex {
     let e1 = ();
-    let e1 = g.add_edge(n1, n2, e1);
-    e1
+
+    g.add_edge(n1, n2, e1)
 }
 impl<N: Clone, E: Clone, Dn: egui_graphs::DisplayNode<N, E, Directed, DefaultIx>>
     ForceBasedGraphExplorationApp<N, E, Dn>

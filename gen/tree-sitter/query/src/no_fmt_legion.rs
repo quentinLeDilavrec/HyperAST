@@ -554,7 +554,7 @@ where
             }
         }
 
-        let r = match (label, children) {
+        match (label, children) {
             (None, None) => {
                 out.write_str(&kind.to_string())?;
                 let mut ind = indent.to_string();
@@ -677,8 +677,7 @@ where
                 // Ok(ind)
                 // Err(IndentedAlt::NoIndent)
             }
-        };
-        r
+        }
     }
 }
 

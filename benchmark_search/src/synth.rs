@@ -34,7 +34,8 @@ where
     // .map_err(|e| format!("error in meta_simp: {e}"))?;
 
     use hyperast_gen_ts_tsquery::code2query::QueryLattice;
-    let query_poset = {
+
+    {
         let b = QueryLattice::builder::<ts_gen::TStore, ts_gen::TIdN<_>, _>(
             stores,
             inst.iter().copied(),
@@ -89,9 +90,7 @@ where
         }
         b.post();
         b.build()
-    };
-
-    query_poset
+    }
 }
 
 pub use hyperast_gen_ts_tsquery::lattice_graph::Prep;

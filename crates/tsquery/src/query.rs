@@ -998,8 +998,8 @@ impl Query {
                     ffi::ts_query_string_value_for_id(ptr.0, i, std::ptr::addr_of_mut!(length))
                         .cast::<u8>();
                 let value = std::slice::from_raw_parts(value, length as usize);
-                let value = std::str::from_utf8_unchecked(value);
-                value
+
+                std::str::from_utf8_unchecked(value)
             })
             .collect::<Vec<_>>();
 

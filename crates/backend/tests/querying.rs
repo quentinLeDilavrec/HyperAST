@@ -44,14 +44,14 @@ fn compare_querying_with_and_without_skipping(
         .unwrap()
         .get_config(repo_spec)
         .ok_or_else(|| "missing config for repository".to_string())?;
-    let mut repository = repo.fetch();
+    let repository = repo.fetch();
     log::info!("done cloning {}", repository.spec);
-    let commits = state.repositories.write().unwrap().pre_process_with_limit(
-        &mut repository,
-        "",
-        commit,
-        1,
-    )?;
+    let commits =
+        state
+            .repositories
+            .write()
+            .unwrap()
+            .pre_process_with_limit(&repository, "", commit, 1)?;
     let repositories = state.repositories.read().unwrap();
     let commit = repositories
         .get_commit(&repository.config, &commits[0])
@@ -194,14 +194,14 @@ fn compare_querying_cpp_with_and_without_skipping(
         .unwrap()
         .get_config(repo_spec)
         .ok_or_else(|| "missing config for repository".to_string())?;
-    let mut repository = repo.fetch();
+    let repository = repo.fetch();
     log::info!("done cloning {}", repository.spec);
-    let commits = state.repositories.write().unwrap().pre_process_with_limit(
-        &mut repository,
-        "",
-        commit,
-        1,
-    )?;
+    let commits =
+        state
+            .repositories
+            .write()
+            .unwrap()
+            .pre_process_with_limit(&repository, "", commit, 1)?;
     let repositories = state.repositories.read().unwrap();
     let commit = repositories
         .get_commit(&repository.config, &commits[0])

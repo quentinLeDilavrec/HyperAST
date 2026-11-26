@@ -249,7 +249,7 @@ pub(crate) fn show_code_tracking_results(
             let te = ui
                 .show_remote_code(
                     api_addr,
-                    &mut tracking.target.file.commit,
+                    &tracking.target.file.commit,
                     &mut tracking.target.file.file_path,
                     file_result,
                     // ctx,
@@ -322,7 +322,7 @@ pub(crate) fn show_code_tracking_results(
                             let te = ui
                                 .show_remote_code(
                                     api_addr,
-                                    &mut matched.file.commit.clone(),
+                                    &matched.file.commit.clone(),
                                     &mut matched.file.file_path.clone(),
                                     file_result,
                                     // ctx,

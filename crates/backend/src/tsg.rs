@@ -97,7 +97,7 @@ pub fn simple(
     let mut repo = repo.fetch();
     log::warn!("done cloning {}", &repo.spec);
     let commits = (state.repositories.write().unwrap())
-        .pre_process_with_limit(&mut repo, "", &commit, commits)
+        .pre_process_with_limit(&repo, "", &commit, commits)
         .map_err(|e| QueryingError::Preprocessing(e.to_string()))?;
     let path = &path.unwrap_or_default();
 

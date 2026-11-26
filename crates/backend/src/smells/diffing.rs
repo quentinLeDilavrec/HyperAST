@@ -728,7 +728,7 @@ mod tests {
             .repositories
             .write()
             .unwrap()
-            .pre_process_with_limit(&mut repository, "", commit, 4)
+            .pre_process_with_limit(&repository, "", commit, 4)
             .map_err(|e| e.to_string())?;
         log::warn!(
             "done construction of {commits:?} in {}",

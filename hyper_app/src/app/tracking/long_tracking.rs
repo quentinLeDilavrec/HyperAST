@@ -912,7 +912,7 @@ fn init_col_view<'a>(
                     return Ok(curr_view);
                 };
                 if let Some(changes) = &mut past.content.dst_changes {
-                    curr_view.additions = Some(&mut changes.additions);
+                    curr_view.additions = Some(&changes.additions);
                 }
                 if let Some(changes) = &mut past.content.src_changes {
                     assert_ne!(tracking_origins[0].file.commit, changes.commit);
@@ -940,7 +940,7 @@ fn init_col_view<'a>(
 
         if let Some(past) = past.and_then(|x| x.1.get_mut()) {
             if let Some(changes) = &mut past.content.dst_changes {
-                curr_view.additions = Some(&mut changes.additions);
+                curr_view.additions = Some(&changes.additions);
             }
             if let Some(changes) = &mut past.content.src_changes {
                 curr_view.left_commit = Some(&mut changes.commit);
@@ -967,7 +967,7 @@ fn init_col_view<'a>(
                 }
             }
             if let Some(changes) = &mut curr.content.src_changes {
-                curr_view.deletions = Some(&mut changes.deletions);
+                curr_view.deletions = Some(&changes.deletions);
             }
         }
         if original_targets.is_empty() {
@@ -984,7 +984,7 @@ fn init_col_view<'a>(
             return Err(result.errors.join("\n"));
         }
         if let Some(x) = &mut result.content.src_changes {
-            curr_view.deletions = Some(&mut x.deletions);
+            curr_view.deletions = Some(&x.deletions);
         }
         for (i, result) in result.content.track.results.iter_mut().enumerate() {
             if result.matched.is_empty() {
@@ -1358,7 +1358,7 @@ fn show_code_view(
     let te = ui
         .show_remote_code1(
             api_addr,
-            &mut curr_file.commit,
+            &curr_file.commit,
             &mut curr_file.file_path,
             file_result,
             f32::INFINITY,

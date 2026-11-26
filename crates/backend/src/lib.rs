@@ -189,12 +189,12 @@ fn run_scripting(
         .ok_or_else(|| "missing config for repository".to_string())?;
     let mut repository = repo.fetch();
     log::debug!("done cloning {}", repository.spec);
-    let commits = state.repositories.write().unwrap().pre_process_with_limit(
-        &mut repository,
-        "",
-        commit,
-        1,
-    )?;
+    let commits =
+        state
+            .repositories
+            .write()
+            .unwrap()
+            .pre_process_with_limit(&repository, "", commit, 1)?;
     {
         let repositories = state.repositories.read().unwrap();
         let commit = repositories
@@ -214,12 +214,12 @@ fn run_scripting(
             log::debug!("Mcc:{:?}", mcc);
         }
     }
-    let commits = state.repositories.write().unwrap().pre_process_with_limit(
-        &mut repository,
-        "",
-        commit,
-        2,
-    )?;
+    let commits =
+        state
+            .repositories
+            .write()
+            .unwrap()
+            .pre_process_with_limit(&repository, "", commit, 2)?;
     let repositories = state.repositories.read().unwrap();
     let commit = repositories
         .get_commit(&repository.config, &commits[1])
@@ -306,12 +306,12 @@ fn run_tsg(
         .ok_or_else(|| "missing config for repository".to_string())?;
     let mut repository = repo.fetch();
     log::debug!("done cloning {}", repository.spec);
-    let _commits = state.repositories.write().unwrap().pre_process_with_limit(
-        &mut repository,
-        "",
-        commit,
-        1,
-    )?;
+    let _commits =
+        state
+            .repositories
+            .write()
+            .unwrap()
+            .pre_process_with_limit(&repository, "", commit, 1)?;
     #[cfg(feature = "subtree-stats")]
     dbg!(
         &state

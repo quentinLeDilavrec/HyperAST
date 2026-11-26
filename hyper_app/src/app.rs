@@ -777,7 +777,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                     if let Some(example) = examples.examples.get_mut(*i) {
                         smells::show_diff(
                             ui,
-                            &mut self.data.api_addr,
+                            &self.data.api_addr,
                             example,
                             &mut self.data.fetched_files,
                         );
@@ -921,7 +921,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                     code_aspects::show(
                         aspects_result,
                         ui,
-                        &mut self.data.api_addr,
+                        &self.data.api_addr,
                         &mut self.data.aspects,
                     );
                 } else {
@@ -943,7 +943,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                 ui.set_clip_rect(ui.available_rect_before_wrap());
                 let actions = smells::show_central_panel(
                     ui,
-                    &mut self.data.api_addr,
+                    &self.data.api_addr,
                     &mut self.data.smells,
                     &mut self.data.smells_result,
                     &mut self.data.smells_diffs_result,
@@ -951,7 +951,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                 );
                 let pg_id = smells::handle_actions(
                     ui,
-                    &mut self.data.api_addr,
+                    &self.data.api_addr,
                     &mut self.data.smells,
                     &mut self.data.smells_result,
                     actions,

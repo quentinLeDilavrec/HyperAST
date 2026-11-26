@@ -1300,12 +1300,12 @@ fn run_query(
         .register_config_with_prequeries(repo_spec.clone(), config, &[precomp]);
     let mut repository = repo.fetch();
     log::debug!("done cloning {}", repository.spec);
-    let _commits = state.repositories.write().unwrap().pre_process_with_limit(
-        &mut repository,
-        "",
-        commit,
-        1,
-    )?;
+    let _commits =
+        state
+            .repositories
+            .write()
+            .unwrap()
+            .pre_process_with_limit(&repository, "", commit, 1)?;
 
     let timeout = std::time::Duration::from_millis(100000);
     let max_matches = u64::MAX;

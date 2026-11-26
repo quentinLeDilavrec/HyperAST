@@ -96,7 +96,7 @@ impl<S: Subtree + 'static> DynMetricComputer<S> {
         let ast = engine.compile(script)?;
         dbg!(&ast);
         let mut scope = Scope::new();
-        let ast = engine.optimize_ast(&mut scope, ast, OptimizationLevel::Full);
+        let ast = engine.optimize_ast(&scope, ast, OptimizationLevel::Full);
         // if !ast.statements().is_empty() {
         //     return Err(DynMetricComputerCompileError("no non const statements in script").into());
         // }
@@ -233,7 +233,7 @@ impl<S: Subtree + 'static> DynMetricComputer<S> {
         let ast = engine.compile(script)?;
         let mut scope = Scope::new();
         dbg!(&ast);
-        let ast = engine.optimize_ast(&mut scope, ast, OptimizationLevel::Full);
+        let ast = engine.optimize_ast(&scope, ast, OptimizationLevel::Full);
 
         dbg!(&ast);
         dbg!(ast.shared_lib());
@@ -549,7 +549,7 @@ export let finish = || mcc = if is try_statement {
     let ast = engine.compile(script).unwrap();
     let mut scope = Scope::new();
     dbg!(&ast);
-    let ast = engine.optimize_ast(&mut scope, ast, OptimizationLevel::Full);
+    let ast = engine.optimize_ast(&scope, ast, OptimizationLevel::Full);
     dbg!(&ast);
 }
 

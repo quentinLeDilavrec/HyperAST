@@ -196,7 +196,7 @@ pub fn smells(
     let mut repository = repo_handle.fetch();
     log::warn!("done cloning {}", repository.spec);
     let commits = (state.repositories.write().unwrap())
-        .pre_process_with_limit(&mut repository, "", &commit, 4)
+        .pre_process_with_limit(&repository, "", &commit, 4)
         .map_err(|e| e.to_string())?;
     log::info!(
         "done construction of {commits:?} commits in {}",
@@ -428,7 +428,7 @@ pub fn smells_ex_from_diffs(state: SharedState, path: Path) -> Result<ExamplesRe
     let mut repository = repo_handle.fetch();
     log::warn!("done cloning {}", repository.spec);
     let commits = (state.repositories.write().unwrap())
-        .pre_process_with_limit(&mut repository, "", &commit, 4)
+        .pre_process_with_limit(&repository, "", &commit, 4)
         .map_err(|e| e.to_string())?;
     let prepare_time = now.elapsed().as_secs_f64();
     let now = Instant::now();
@@ -1107,7 +1107,7 @@ mod test_gen {
         let mut repository = repo_handle.fetch();
         log::warn!("done cloning {}", repository.spec);
         let commits = (state.repositories.write().unwrap())
-            .pre_process_with_limit(&mut repository, "", &commit, 4)
+            .pre_process_with_limit(&repository, "", &commit, 4)
             .map_err(|e| e.to_string())?;
         log::info!(
             "done construction of {commits:?} commits in {}",

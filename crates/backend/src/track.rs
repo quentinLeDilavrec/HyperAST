@@ -247,7 +247,7 @@ pub fn track_code(
     while tracking.node_processed < MAX_NODES {
         tracking.commits_processed += 1;
         let commits = (state.repositories.write().unwrap())
-            .pre_process_with_limit(&mut repository, "", &tracking.commit.to_string(), 4)
+            .pre_process_with_limit(&repository, "", &tracking.commit.to_string(), 4)
             .map_err(|e| tracking.error(e))?;
         log::warn!(
             "done construction of {commits:?} in {}",
@@ -289,7 +289,7 @@ pub fn track_code_at_path(
         let _commit = &tracking.commit;
         tracking.commits_processed += 1;
         let commits = (state.repositories.write().unwrap())
-            .pre_process_with_limit(&mut repository, "", &tracking.commit.to_string(), 4)
+            .pre_process_with_limit(&repository, "", &tracking.commit.to_string(), 4)
             .map_err(|e| tracking.error(e))?;
         log::warn!(
             "done construction of {commits:?} in {}",
@@ -331,7 +331,7 @@ pub(crate) fn track_code_at_path_with_changes(
         let _commit = &tracking.commit;
         tracking.commits_processed += 1;
         let commits = (state.repositories.write().unwrap())
-            .pre_process_with_limit(&mut repository, "", &tracking.commit.to_string(), 4)
+            .pre_process_with_limit(&repository, "", &tracking.commit.to_string(), 4)
             .map_err(|e| tracking.error(e))?;
         log::warn!(
             "done construction of {commits:?} in {}",

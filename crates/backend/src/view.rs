@@ -96,7 +96,7 @@ pub fn view(state: SharedState, path: Parameters) -> Result<Json<ViewRes>, Strin
         .repositories
         .write()
         .unwrap()
-        .pre_process_with_limit(&mut repo, "", &commit, 2)
+        .pre_process_with_limit(&repo, "", &commit, 2)
         .map_err(|e| e.to_string())?;
     log::info!("done construction of {commits:?} in {}", repo.spec);
     let repositories = state.repositories.read().unwrap();

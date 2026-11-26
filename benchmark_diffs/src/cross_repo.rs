@@ -47,7 +47,7 @@ pub fn windowed_commits_compare(
             (
                 preprocessed
                     .pre_process_with_limit(
-                        &mut x.configured_repo.clone().fetch(),
+                        &x.configured_repo.clone().fetch(),
                         x.before,
                         x.before,
                         // x.dir_path,

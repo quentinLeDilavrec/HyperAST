@@ -275,7 +275,7 @@ impl<HAST, Acc> Prepro<HAST, Acc> {
         // For predicates matching multiple TY, it is easier to not refer to TY
         // this way we can optimize the predicate while transfering to a more efficient predicate
         let mut scope = Scope::new();
-        let ast = engine.optimize_ast(&mut scope, ast, OptimizationLevel::Full);
+        let ast = engine.optimize_ast(&scope, ast, OptimizationLevel::Full);
         // TODO if the resulting acc/finish is a no op put a Noop variant
         // TODO if the resulting acc is a accumulate put a Accu variant
         // NOTE it should help the compiler optimize the preprocessing

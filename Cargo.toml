@@ -91,6 +91,8 @@ len_zero = "warn"
 manual_map = "warn"
 redundant_field_names = "warn"
 collapsible_if = "allow"
+let_and_return = "allow" # TODO some left
+unnecessary_mut_passed = "warn"
 
 # in Rust it can be very tedious to reduce argument count without
 # running afoul of the borrow checker.

@@ -2241,7 +2241,7 @@ fn show_either_side<MH: MakeHighlights>(
                 ui.ctx(),
                 api_addr,
                 &code.file.commit,
-                &mut code.file.file_path.clone(),
+                &code.file.file_path.clone(),
             ));
         }
     }

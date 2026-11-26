@@ -96,7 +96,7 @@ pub fn simple(
         .repositories
         .write()
         .unwrap()
-        .pre_process_with_limit(&mut repo, "", &commit, 2)
+        .pre_process_with_limit(&repo, "", &commit, 2)
         .unwrap();
     log::info!("done construction of {commits:?} in  {}", repo.spec);
 
@@ -162,7 +162,7 @@ pub fn simple_depth(
         .repositories
         .write()
         .unwrap()
-        .pre_process_with_limit(&mut repo, "", &commit, commits)
+        .pre_process_with_limit(&repo, "", &commit, commits)
         .unwrap();
     let prepare_time = now.elapsed().as_secs_f64();
     let mut results = vec![];

@@ -251,7 +251,7 @@ fn main() {
             }
             if c == RepoConfig::Any {
                 let config = hyperast_benchmark_search::Config::freq1(c, depth);
-                let language = hyperast_vcs_git::resolve_language(&language).unwrap();
+                let language = hyperast_vcs_git::resolve_language(language).unwrap();
                 with_hyperast::polyglot(repo, &sub, commit, config, &language, queries, timeout);
                 return;
             } else if c == RepoConfig::JavaMaven {
@@ -265,7 +265,7 @@ fn main() {
                 todo!();
             }
             let config = hyperast_benchmark_search::Config::freq1(c, depth);
-            let language = hyperast_vcs_git::resolve_language(&language).unwrap();
+            let language = hyperast_vcs_git::resolve_language(language).unwrap();
             if c == RepoConfig::Rust {
                 per_blob!(hyperast_gen_ts_rust::TStore)(
                     repo, &sub, commit, config, &language, queries, timeout,

@@ -40,7 +40,7 @@ impl Display for HighLights {
                         // dbg!(pattern);
                         if let Patt::FieldDefinition { field, patt } = pattern {
                             write!(f, "{}: ", field)?;
-                            pattern = &patt;
+                            pattern = patt;
                         };
                         match pattern {
                             Patt::Node {
@@ -65,7 +65,7 @@ impl Display for HighLights {
                     }
                     if let Patt::FieldDefinition { field, patt } = pattern {
                         write!(f, "{}: ", field)?;
-                        pattern = &patt;
+                        pattern = patt;
                     };
                     match pattern {
                         Patt::Node {

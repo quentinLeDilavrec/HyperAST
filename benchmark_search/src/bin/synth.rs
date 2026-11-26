@@ -142,7 +142,7 @@ fn main() {
     let repo = hyperast_vcs_git::git::Forge::Github.repo(user, name);
 
     let meta_simp = hyperast_benchmark_search::meta_queries::META_SIMP;
-    hyperast_tsquery::Query::new(&meta_simp, hyperast_gen_ts_tsquery::language()).unwrap();
+    hyperast_tsquery::Query::new(meta_simp, hyperast_gen_ts_tsquery::language()).unwrap();
     if args.fetch {
         repo.fetch();
         eprintln!("fetched {}/{}", user, name);
@@ -308,7 +308,7 @@ fn main() {
                         let lang = hyperast_gen_ts_java::language();
                         !q.is_empty()
                             // && q.lines().count() < 50 // ignore patterns not fitting on screen
-                            && hyperast_tsquery::Query::new(&q, lang).is_ok()
+                            && hyperast_tsquery::Query::new(q, lang).is_ok()
                     })
                     .collect();
                 log::warn!(

@@ -596,7 +596,7 @@ fn test_issue_missing_last_child_before_ts_0_26() {
     .
 ) @rm.all.full"#;
 
-    let meta_simp = Query::new(&meta_simp, tree_sitter_query::language()).unwrap();
+    let meta_simp = Query::new(meta_simp, tree_sitter_query::language()).unwrap();
     println!("{}", meta_simp);
     let s = meta_simp.steps.iter().nth(1).unwrap();
     assert!(s.is_last_child());

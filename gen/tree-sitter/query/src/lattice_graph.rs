@@ -419,7 +419,7 @@ fn top_stats<Q: hyperast::position::position_accessors::SolvedPosition<IdN>, E>(
     node_id: NodeIndex,
 ) -> TopStats {
     let patt_id = lattice.node_weight(node_id).unwrap().node();
-    let patt_stats = pattern_stats(&stores, patt_id);
+    let patt_stats = pattern_stats(stores, patt_id);
 
     let mut visit = vec![node_id];
     let mut paths = 0;
@@ -479,7 +479,7 @@ fn top_stats<Q: hyperast::position::position_accessors::SolvedPosition<IdN>, E>(
     )
     .unwrap();
     let cid = meta_simp.capture_index_for_name("incomplete").unwrap();
-    let m = crate::code2query::find_matches(&stores, patt_id, &meta_simp, cid);
+    let m = crate::code2query::find_matches(stores, patt_id, &meta_simp, cid);
     TopStats {
         paths,
         patt_stats,
@@ -559,8 +559,8 @@ pub fn pattern_stats(
     .unwrap();
     let cid_pos = meta_query.capture_index_for_name("positional").unwrap();
     let cid_cap = meta_query.capture_index_for_name("capture").unwrap();
-    let m_pos = crate::code2query::find_matches(&stores, id, &meta_query, cid_pos);
-    let m_cap = crate::code2query::find_matches(&stores, id, &meta_query, cid_cap);
+    let m_pos = crate::code2query::find_matches(stores, id, &meta_query, cid_pos);
+    let m_cap = crate::code2query::find_matches(stores, id, &meta_query, cid_cap);
     let pos = m_pos.len();
     let cap = m_cap.len() - pos;
     PatternStats {
@@ -931,7 +931,7 @@ where
         //     }
         //     eprintln!();
         // }
-        let csr = graph_to_csr(&g);
+        let csr = graph_to_csr(g);
         assert_eq!(g.node_count(), csr.node_count());
         assert_eq!(g.edge_count(), csr.edge_count());
         // for n in 0..csr.node_count() {

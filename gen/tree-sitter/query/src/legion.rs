@@ -268,7 +268,7 @@ impl<'store, 'cache, TS: TsQueryEnabledTypeStore<HashedNodeRef<'store, NodeIdent
             dedup,
             line_break,
             interned_kind,
-            &spacing,
+            spacing,
             |_| {},
         );
         Local {

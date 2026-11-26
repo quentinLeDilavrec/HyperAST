@@ -119,7 +119,7 @@ where
     let tree = java_tree_gen::tree_sitter_parse(text);
     let parsing_time = time.elapsed();
     super::report_or_fail_on_errored_tree!(name, tree, parsing_time);
-    let node = tree_gen.generate_file(&name.as_bytes(), text, tree.walk());
+    let node = tree_gen.generate_file(name.as_bytes(), text, tree.walk());
     let processing_time = time.elapsed() - parsing_time;
     Ok(SuccessProcessing {
         parsing_time,
@@ -140,7 +140,7 @@ where
     let tree = java_tree_gen::tree_sitter_parse(text);
     let parsing_time = time.elapsed();
     super::report_or_fail_on_errored_tree!(name, tree, parsing_time);
-    let node = tree_gen.generate_file(&name.as_bytes(), text, tree.walk());
+    let node = tree_gen.generate_file(name.as_bytes(), text, tree.walk());
     let processing_time = time.elapsed() - parsing_time;
     Ok(SuccessProcessing {
         parsing_time,

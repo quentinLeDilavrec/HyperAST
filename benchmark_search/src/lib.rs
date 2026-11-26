@@ -39,7 +39,7 @@ pub fn commit_rw(
     limit: Option<usize>,
     repository: &git2::Repository,
 ) -> Result<impl Iterator<Item = git2::Oid>, git2::Error> {
-    Ok(hyperast_vcs_git::git::Builder::new(&repository)?
+    Ok(hyperast_vcs_git::git::Builder::new(repository)?
         .after(commit)?
         .first_parents()?
         .walk()?

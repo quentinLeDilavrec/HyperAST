@@ -887,7 +887,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                             Some(&[100, 1000]),
                             Some(&[100, 1000]),
                         );
-                        let _ = imp.show(ui, &self.data.api_addr, &root);
+                        let _ = imp.show(ui, &self.data.api_addr, root);
                         code_view.prefill_cache = imp.prefill_cache;
                     });
                 Default::default()
@@ -898,9 +898,9 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                     id,
                     format,
                     pane,
-                    &mut self.selected_commit,
-                    &mut self.selected_baseline,
-                    &mut self.data,
+                    self.selected_commit,
+                    self.selected_baseline,
+                    self.data,
                 );
                 Default::default()
             }
@@ -910,7 +910,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
                     .inner_margin(egui::Margin::same(15))
                     .show(ui, |ui| {
                         let mut pid = ProjectId::INVALID;
-                        show_project_selection(ui, &mut self.data, &mut pid);
+                        show_project_selection(ui, self.data, &mut pid);
 
                         ui.center("project_top_left_actions", |ui| self.data.show_actions(ui))
                     });
@@ -1057,7 +1057,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
             Tab::MarkdownStatic(md) => {
                 use epaint::mutex::Mutex;
 
-                let ui = (&mut *ui).ui_mut();
+                let ui = (*ui).ui_mut();
                 let commonmark_cache = ui.data_mut(|data| {
                     data.get_temp_mut_or_default::<std::sync::Arc<Mutex<egui_commonmark::CommonMarkCache>>>(
                         egui::Id::new("global_egui_commonmark_cache"),
@@ -1107,7 +1107,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
     }
 
     fn tab_title_for_pane(&mut self, pane: &TabId) -> egui::WidgetText {
-        self.tabs[*pane].title(&self.data)
+        self.tabs[*pane].title(self.data)
     }
 
     fn top_bar_right_ui(
@@ -1162,7 +1162,7 @@ impl<'a> egui_tiles::Behavior<TabId> for MyTileTreeBehavior<'a> {
         //     .help_markdown(self.ctx.egui_ctx);
         let help_markdown = "TODO Help text";
         ui.help_button(|ui| {
-            ui.markdown_ui(&help_markdown);
+            ui.markdown_ui(help_markdown);
         });
 
         fn export_button(ui: &mut egui::Ui) -> egui::Response {
@@ -1340,7 +1340,7 @@ fn show_local_query(ui: &mut egui::Ui, code: &mut code_editor::EditAwareString, 
                         ui.ctx(),
                         ui.style(),
                         &theme,
-                        &string,
+                        string,
                         language,
                     );
                     ui.fonts(|f| f.layout_job(layout_job))
@@ -1359,7 +1359,7 @@ fn show_local_query(ui: &mut egui::Ui, code: &mut code_editor::EditAwareString, 
                         ui.ctx(),
                         ui.style(),
                         &theme,
-                        &string,
+                        string,
                         language,
                     );
                     ui.fonts(|f| f.layout_job(layout_job))

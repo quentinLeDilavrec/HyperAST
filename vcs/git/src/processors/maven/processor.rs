@@ -64,7 +64,7 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
     pub fn prepare(
         repository: &'a Repository,
         prepro: &'b mut RepositoryProcessor,
-        mut dir_path: &'c mut Peekable<Components<'c>>,
+        dir_path: &'c mut Peekable<Components<'c>>,
         name: &[u8],
         oid: git2::Oid,
         maven_handle: PPHandle<MavenProc>,
@@ -72,7 +72,7 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
         java_handle: PPHandle<JavaProc>,
     ) -> Self {
         let tree = repository.find_tree(oid).unwrap();
-        let prepared = prepare_dir_exploration(tree, &mut dir_path);
+        let prepared = prepare_dir_exploration(tree, dir_path);
         let name = std::str::from_utf8(name).unwrap();
         let acc = MavenModuleAcc::new(name);
         let prep_scripting = prep_scripting(prepro, java_handle);
@@ -115,7 +115,7 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool> Processor<MavenModuleAcc>
             let parameters = self.pom_handle;
             if let Err(err) =
                 self.prepro
-                    .handle_pom(parent_acc, oid, name, &self.repository, parameters)
+                    .handle_pom(parent_acc, oid, name, self.repository, parameters)
             {
                 log::debug!("{:?}", err);
             }
@@ -180,10 +180,10 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
                 self.dir_path.next();
                 self.stack.last_mut().expect("never empty").cs.clear();
                 let tree = self.repository.find_tree(oid).unwrap();
-                let prepared = prepare_dir_exploration(tree, &mut self.dir_path);
+                let prepared = prepare_dir_exploration(tree, self.dir_path);
                 let name: String = name.try_into().unwrap();
                 let acc = MavenModuleAcc::new(name);
-                let prep_scripting = prep_scripting(&self.prepro, self.java_handle);
+                let prep_scripting = prep_scripting(self.prepro, self.java_handle);
                 let acc = acc.init_scripting(
                     prep_scripting
                         .map(|x| ScriptingPrepro::from(x.clone()))
@@ -226,8 +226,8 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
         let parent_acc = &mut self.stack.last_mut().unwrap().acc;
         if FFWD {
             let (name, full_node) = self.prepro.help_handle_java_folder(
-                &self.repository,
-                &mut self.dir_path,
+                self.repository,
+                self.dir_path,
                 oid,
                 &name,
                 java_handle,
@@ -247,7 +247,7 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
         if helper.source_directories.0 || helper.test_source_directories.0 {
             // handle as source dir
             let (name, full_node) = self.prepro.help_handle_java_folder(
-                &self.repository,
+                self.repository,
                 self.dir_path,
                 oid,
                 &name,
@@ -281,8 +281,8 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
             || !helper.test_source_directories.1.is_empty()
         {
             let tree = self.repository.find_tree(oid).unwrap();
-            let prepared = prepare_dir_exploration(tree, &mut self.dir_path);
-            let prep_scripting = prep_scripting(&self.prepro, self.java_handle);
+            let prepared = prepare_dir_exploration(tree, self.dir_path);
+            let prep_scripting = prep_scripting(self.prepro, self.java_handle);
             if helper.submodules.0 {
                 // handle as maven module
                 let acc = helper.into_acc().init_scripting(
@@ -303,9 +303,9 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
         } else if RMS && !(helper.source_directories.0 || helper.test_source_directories.0) {
             let tree = self.repository.find_tree(oid).unwrap();
             // anyway try to find maven modules, but maybe can do better
-            let prepared = prepare_dir_exploration(tree, &mut self.dir_path);
+            let prepared = prepare_dir_exploration(tree, self.dir_path);
 
-            let prep_scripting = prep_scripting(&self.prepro, self.java_handle);
+            let prep_scripting = prep_scripting(self.prepro, self.java_handle);
             let acc = helper.into_acc().init_scripting(
                 prep_scripting
                     .map(|x| ScriptingPrepro::from(x.clone()))
@@ -415,8 +415,8 @@ struct MavenModuleHelper {
 
 impl MavenModuleHelper {
     fn new(parent_acc: &mut MavenModuleAcc, name: &ObjectName) -> Self {
-        let process = |mut v: &mut Option<Vec<PathBuf>>| {
-            let mut v = drain_filter_strip(&mut v, name.as_bytes());
+        let process = |v: &mut Option<Vec<PathBuf>>| {
+            let mut v = drain_filter_strip(v, name.as_bytes());
             let c = vec_extract_if_polyfill::MakeExtractIf::extract_if(&mut v, |x| {
                 x.components().next().is_none()
             })

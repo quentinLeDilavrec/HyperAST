@@ -230,7 +230,7 @@ fn prep_subtree_and_bench<Mea: Measurement>(
                     if let SnapshotSize = p.throughput_kind {
                         throughput += mapper.dst_arena.len() as u64;
                     } else if let UnmappedNodesGiven = p.throughput_kind {
-                        throughput += ThroughputKind::unmapped_nodes_given(&mapper.mappings);
+                        throughput += ThroughputKind::unmapped_nodes_given(mapper.mappings);
                     }
                     acc.push(src);
                     acc.push(dst);

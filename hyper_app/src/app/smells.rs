@@ -544,13 +544,13 @@ pub fn handle_actions(
                 if ui.button("Recompute Queries").clicked() {
                     let conf = smells.commits.as_mut().unwrap();
                     let examples = smells.diffs.as_mut().unwrap();
-                    *smells_result = Some(fetch_results(ui.ctx(), &api_addr, conf, &examples));
+                    *smells_result = Some(fetch_results(ui.ctx(), api_addr, conf, examples));
                 }
             } else if actions.contains(Action::Compute) {
                 if ui.button("Compute Queries").clicked() {
                     let conf = smells.commits.as_mut().unwrap();
                     let examples = smells.diffs.as_mut().unwrap();
-                    *smells_result = Some(fetch_results(ui.ctx(), &api_addr, conf, &examples));
+                    *smells_result = Some(fetch_results(ui.ctx(), api_addr, conf, examples));
                 }
             }
 
@@ -629,7 +629,7 @@ pub(super) fn show_central_panel(
             let examples = smells.diffs.as_mut().unwrap();
             show_examples(ui, api_addr, examples, fetched_files);
             if resp.clicked() {
-                *smells_result = Some(fetch_results(ui.ctx(), api_addr, conf, &examples));
+                *smells_result = Some(fetch_results(ui.ctx(), api_addr, conf, examples));
             }
         }
         Some(Err(None)) => {
@@ -1683,7 +1683,7 @@ pub(crate) fn show_smells_result(
                     .collect::<Vec<_>>()
             ));
             if ui.button("Retry Compute Queries").clicked() {
-                _smells_result = Err(fetch_results(ui.ctx(), api_addr, conf, &examples));
+                _smells_result = Err(fetch_results(ui.ctx(), api_addr, conf, examples));
             }
         });
         return _smells_result;
@@ -2008,7 +2008,7 @@ pub(crate) fn show_query(
 
     let mut layouter = |ui: &egui::Ui, code: &dyn egui::TextBuffer, wrap_width: f32| {
         use egui_extras::syntax_highlighting::highlight;
-        let mut layout_job = highlight(ui.ctx(), ui.style(), &theme, &code.as_str(), language);
+        let mut layout_job = highlight(ui.ctx(), ui.style(), &theme, code.as_str(), language);
         // syntax_highlighter::highlight(ui.ctx(), &theme, code, language);
         if false {
             layout_job.wrap.max_width = wrap_width;
@@ -2178,11 +2178,11 @@ impl<'a, const LEFT: bool> MakeHighlights for MH<'a, LEFT> {
         let moves: &[(Range<usize>, Range<usize>)];
         let color;
         if col == 0 {
-            main = &self.main;
+            main = self.main;
             moves = &[];
             color = self.col;
         } else if col == 1 {
-            moves = &self.moves;
+            moves = self.moves;
             main = &[];
             color = self.mov_col;
         } else {
@@ -2242,7 +2242,7 @@ fn show_either_side<MH: MakeHighlights>(
         if let std::collections::hash_map::Entry::Vacant(_) = file_result {
             file_result.insert_entry(crate::utils::remote_fetch_file(
                 ui.ctx(),
-                &api_addr,
+                api_addr,
                 &code.file.commit,
                 &mut code.file.file_path.clone(),
             ));

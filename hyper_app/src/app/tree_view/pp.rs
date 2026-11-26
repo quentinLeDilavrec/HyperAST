@@ -235,7 +235,7 @@ impl<Thm, HAST, L> PPBuilder<AdvTheme<Thm>, HAST, L> {
 impl Prm<'_> {
     fn arc_clone(&self) -> PPBuilder<AdvTheme<CodeTheme>> {
         PPBuilder {
-            store: std::sync::Arc::clone(&self.store),
+            store: std::sync::Arc::clone(self.store),
             theme: self.theme.cloned(),
             nid: self.nid,
             len: self.len,

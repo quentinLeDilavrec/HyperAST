@@ -255,7 +255,7 @@ where
                         let kind = source_node.0.kind();
                         use tree_sitter_graph::execution::error::StatementContext;
                         StatementContext::raw(
-                            &statement,
+                            statement,
                             stanza.range.start,
                             source_location,
                             kind.to_string(),

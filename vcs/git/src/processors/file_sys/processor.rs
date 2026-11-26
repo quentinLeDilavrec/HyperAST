@@ -148,7 +148,7 @@ impl<'a, 'b, 'c, const RMS: bool, const FFWD: bool>
     }
 
     fn pre_aux(&mut self, oid: Oid, name: &ObjectName) -> Result<(), crate::ParseErr> {
-        if crate::processors::make::makefile::matches(&name) {
+        if crate::processors::make::makefile::matches(name) {
             // TODO reintroduce, but without any build-sys-level analysis
             // self.prepro
             //     .help_handle_makefile(

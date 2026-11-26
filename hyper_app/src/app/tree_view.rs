@@ -134,7 +134,7 @@ impl<'a> FetchedViewImpl<'a> {
 
         let node_store = self.store.node_store.read().unwrap();
         let action = if let Some(r) = node_store.try_resolve::<NodeIdentifier>(*root) {
-            let kind = self.store.resolve_type(&root);
+            let kind = self.store.resolve_type(root);
             let l = r.try_get_label().copied();
             let cs = r.children();
             let size = r.size();

@@ -491,7 +491,7 @@ fn show_tree_view(
             use crate::app::code_aspects;
             tree_viewer.buffer(code_aspects::remote_fetch_node_old(
                 ui.ctx(),
-                &api_addr,
+                api_addr,
                 store,
                 &curr_commit,
                 "",

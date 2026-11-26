@@ -134,7 +134,7 @@ where
                     &mut stats.uniqs.clone(),
                 ) {
                     let query = graph.node_weight(node_id).unwrap();
-                    let pattern = lattice.pretty(&query.borrow());
+                    let pattern = lattice.pretty(query.borrow());
                     let incompletes = if stats.incomplete {
                         " (incomplete)"
                     } else {

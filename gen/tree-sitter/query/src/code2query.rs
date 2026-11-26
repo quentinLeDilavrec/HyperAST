@@ -183,7 +183,7 @@ pub trait Ded {
     fn queries(&self) -> Vec<IdNQ>;
     fn sorted_queries<TS: TypeStore>(&self, stores: &SimpleStores<TS>) -> Vec<IdNQ> {
         let mut v = self.queries();
-        v.sort_by_cached_key(|x| query_hash(&stores, x));
+        v.sort_by_cached_key(|x| query_hash(stores, x));
         v.dedup();
         v
     }
@@ -233,7 +233,7 @@ impl QueryLattice<IdN> {
                         Vacant(vacant) => {
                             vacant
                                 .insert_with_hasher(label_h as u64, query, vec![], |query| {
-                                    query_hash(&stores, query)
+                                    query_hash(stores, query)
                                 })
                                 .1
                         }
@@ -1157,7 +1157,7 @@ impl<Init: Clone + position_accessors::SolvedPosition<IdN> + Sync + Send>
         (grouping (capture) @decl)
         (list (capture) @decl)
         "#;
-        let repair_query = &hyperast_tsquery::Query::new(&repair_query, crate::language())
+        let repair_query = &hyperast_tsquery::Query::new(repair_query, crate::language())
             .map_err(|e| format!("error in repair_query: {e}"))
             .unwrap();
         let pred_cid = repair_query.capture_index_for_name("pred").unwrap();
@@ -1329,7 +1329,7 @@ impl<Init: Clone + position_accessors::SolvedPosition<IdN> + Sync + Send>
         (grouping (capture) @decl)
         (list (capture) @decl)
         "#;
-        let norm_query = &hyperast_tsquery::Query::new(&norm_query, crate::language())
+        let norm_query = &hyperast_tsquery::Query::new(norm_query, crate::language())
             .map_err(|e| format!("error in norm_query: {e}"))
             .unwrap();
         let pred_cid = norm_query.capture_index_for_name("pred").unwrap();
@@ -2800,7 +2800,7 @@ pub fn semi_interactive_poset_build<P>(
         } else if phase == Phase::RemovesEach || phase == Phase::AdvRemovesEach {
             // do not use naively after simp_eq as it might remove captures
             for a in &active {
-                log::trace!("try remove: {:?}", b.lattice.pretty(&a));
+                log::trace!("try remove: {:?}", b.lattice.pretty(a));
             }
             let rms = b.removes_par_par(active_size, &mut active);
             // for (a, _) in &rms {

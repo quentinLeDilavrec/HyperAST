@@ -151,7 +151,7 @@ impl<'repo, 'b, 'd, 'c> JavaProcessor<'repo, 'b, 'd, 'c, JavaAcc> {
                 let prepared = prepare_dir_exploration(&tree).collect::<Vec<_>>();
                 use hyperast::scripting::Prepro;
                 use hyperast::tree_gen::Prepro as _;
-                let prepro_acc = prep_scripting(&self.prepro, self.handle)
+                let prepro_acc = prep_scripting(self.prepro, self.handle)
                     .cloned()
                     .map(Prepro::<RawHAST<TStore>, &Acc>::from)
                     .map(|more| more.preprocessing(Type::Directory).unwrap());
@@ -190,7 +190,7 @@ impl<'repo, 'b, 'd, 'c> JavaProcessor<'repo, 'b, 'd, 'c, JavaAcc> {
 
         use hyperast::scripting::Prepro;
         use hyperast::tree_gen::Prepro as _;
-        let prepro_acc = prep_scripting(&self.prepro, self.handle)
+        let prepro_acc = prep_scripting(self.prepro, self.handle)
             .cloned()
             .map(Prepro::<RawHAST<TStore>, &Acc>::from)
             .map(|more| more.preprocessing(Type::Directory).unwrap());

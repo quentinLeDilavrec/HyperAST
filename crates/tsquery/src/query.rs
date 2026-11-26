@@ -836,7 +836,7 @@ impl Query {
         let s = source.next();
         let s = match &s {
             Some(s) => s.as_ref(),
-            None => &"",
+            None => "",
         };
         let mut byte_offset = s.len();
         let mut query = Self::new(s, language.clone())?;

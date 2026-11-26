@@ -234,7 +234,7 @@ pub(crate) fn show_long_result_list(ui: &mut egui::Ui, content: &ComputeResults)
                             ui.ctx(),
                             ui.style(),
                             &theme,
-                            &string,
+                            string,
                             language,
                         );
                         // layout_job.wrap.max_width = wrap_width; // no wrapping

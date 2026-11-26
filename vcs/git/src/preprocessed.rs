@@ -269,10 +269,10 @@ impl PreProcessedRepository {
     ) -> Vec<git2::Oid> {
         log::info!(
             "commits to process: {:?}",
-            all_commits_between(&repository, before, after).map(|x| x.count())
+            all_commits_between(repository, before, after).map(|x| x.count())
         );
         let mut processing_ordered_commits = vec![];
-        let rw = all_commits_between(&repository, before, after);
+        let rw = all_commits_between(repository, before, after);
         let Ok(rw) = rw else {
             dbg!(rw.err());
             return vec![];
@@ -281,7 +281,7 @@ impl PreProcessedRepository {
             let oid = oid.unwrap();
             let c = CommitProcessor::<crate::processors::maven::MavenProc>::handle_commit::<true>(
                 &mut self.processor,
-                &repository,
+                repository,
                 dir_path,
                 oid,
             );
@@ -359,10 +359,10 @@ impl PreProcessedRepository {
         dir_path: &str,
         limit: usize,
     ) -> Vec<git2::Oid> {
-        let count = all_commits_between(&repository, before, after).map(|x| x.count());
+        let count = all_commits_between(repository, before, after).map(|x| x.count());
         log::info!("commits to process: {:?}", count);
         let mut processing_ordered_commits = vec![];
-        let rw = all_commits_between(&repository, before, after);
+        let rw = all_commits_between(repository, before, after);
         let Ok(rw) = rw else {
             dbg!(rw.err());
             return vec![];
@@ -371,7 +371,7 @@ impl PreProcessedRepository {
             let oid = oid.unwrap();
             let c = CommitProcessor::<crate::processors::maven::MavenProc>::handle_commit::<true>(
                 &mut self.processor,
-                &repository,
+                repository,
                 dir_path,
                 oid,
             );
@@ -389,10 +389,10 @@ impl PreProcessedRepository {
         dir_path: &str,
         limit: usize,
     ) -> Vec<git2::Oid> {
-        let count = all_first_parents_between(&repository, before, after).map(|x| x.count());
+        let count = all_first_parents_between(repository, before, after).map(|x| x.count());
         log::info!("commits to process: {:?}", count);
         let mut processing_ordered_commits = vec![];
-        let rw = all_first_parents_between(&repository, before, after);
+        let rw = all_first_parents_between(repository, before, after);
         let Ok(rw) = rw else {
             dbg!(rw.err());
             return vec![];
@@ -401,7 +401,7 @@ impl PreProcessedRepository {
             let oid = oid.unwrap();
             let c = CommitProcessor::<crate::processors::maven::MavenProc>::handle_commit::<true>(
                 &mut self.processor,
-                &repository,
+                repository,
                 dir_path,
                 oid,
             );
@@ -420,7 +420,7 @@ impl PreProcessedRepository {
         let oid = retrieve_commit(repository, ref_or_commit).unwrap().id();
         let c = CommitProcessor::<crate::processors::maven::MavenProc>::handle_commit::<false>(
             &mut self.processor,
-            &repository,
+            repository,
             dir_path,
             oid,
         );
@@ -493,10 +493,10 @@ impl PreProcessedRepository {
     ) -> Vec<git2::Oid> {
         log::info!(
             "commits to process: {:?}",
-            all_commits_between(&repository, before, after).map(|x| x.count())
+            all_commits_between(repository, before, after).map(|x| x.count())
         );
         let mut processing_ordered_commits = vec![];
-        let rw = all_commits_between(&repository, before, after);
+        let rw = all_commits_between(repository, before, after);
         let Ok(rw) = rw else {
             dbg!(rw.err());
             return vec![];
@@ -507,7 +507,7 @@ impl PreProcessedRepository {
             let oid = oid.unwrap();
             let c = CommitProcessor::<MakeProc>::handle_commit::<false>(
                 &mut self.processor,
-                &repository,
+                repository,
                 dir_path,
                 oid,
             );
@@ -528,7 +528,7 @@ impl PreProcessedRepository {
         let oid = retrieve_commit(repository, ref_or_commit).unwrap().id();
         let c = CommitProcessor::<crate::processors::make::MakeProc>::handle_commit::<false>(
             &mut self.processor,
-            &repository,
+            repository,
             dir_path,
             oid,
         );

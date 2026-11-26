@@ -130,7 +130,7 @@ pub(crate) type Str = std::sync::Arc<str>;
 
 pub(crate) fn drain_filter_strip(path: &mut Option<Vec<PathBuf>>, name: &[u8]) -> Vec<PathBuf> {
     let mut new_paths = vec![];
-    let name = std::str::from_utf8(&name).unwrap();
+    let name = std::str::from_utf8(name).unwrap();
     if let Some(paths) = path {
         vec_extract_if_polyfill::MakeExtractIf::extract_if(paths, |x| x.starts_with(name))
             .for_each(|x| {

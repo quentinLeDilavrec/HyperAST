@@ -219,7 +219,7 @@ pub fn per_blob<TS>(
         language,
         sub,
         queries,
-        |cumulative, mut repositories, executor| {
+        |cumulative, repositories, executor| {
             dbg!(memusage().to_string());
             let mut rw = commit_rw(commit, Some(config.depth), &repository.repo).unwrap();
             let commits = repositories.pre_process_chunk(&mut rw, &repository, first_chunk);
@@ -227,7 +227,7 @@ pub fn per_blob<TS>(
             dbg!(memusage().to_string());
             execute_on_commits_per_blob::<_, TS, _>(
                 config,
-                &mut repositories,
+                repositories,
                 &repository,
                 cumulative,
                 rw,
@@ -276,7 +276,7 @@ pub fn per_blob_nospaces<TS>(
         language,
         sub,
         queries,
-        |cumulative, mut repositories, executor| {
+        |cumulative, repositories, executor| {
             dbg!(memusage().to_string());
             let mut rw = commit_rw(commit, Some(config.depth), &repository.repo).unwrap();
             let commits = repositories.pre_process_chunk(&mut rw, &repository, first_chunk);
@@ -284,7 +284,7 @@ pub fn per_blob_nospaces<TS>(
             dbg!(memusage().to_string());
             execute_on_commits_per_blob_nospaces::<_, TStore, _>(
                 config,
-                &mut repositories,
+                repositories,
                 &repository,
                 cumulative,
                 rw,
@@ -332,7 +332,7 @@ pub fn per_blob_cached<TS>(
         language,
         sub,
         queries,
-        |cumulative, mut repositories, executor| {
+        |cumulative, repositories, executor| {
             dbg!(memusage().to_string());
             let mut rw = commit_rw(commit, Some(config.depth), &repository.repo).unwrap();
             let commits = repositories.pre_process_chunk(&mut rw, &repository, first_chunk);
@@ -340,7 +340,7 @@ pub fn per_blob_cached<TS>(
             dbg!(memusage().to_string());
             execute_on_commits_per_blob_cached::<_, TS, _>(
                 config,
-                &mut repositories,
+                repositories,
                 &repository,
                 cumulative,
                 rw,
@@ -383,7 +383,7 @@ pub fn polyglot(
         language,
         sub,
         queries,
-        |mut cumulative, mut repositories, executor| {
+        |cumulative, repositories, executor| {
             dbg!(memusage().to_string());
             let mut rw = commit_rw(commit, Some(config.depth), &repository.repo).unwrap();
             let commits = repositories.pre_process_chunk(&mut rw, &repository, first_chunk);
@@ -391,9 +391,9 @@ pub fn polyglot(
             dbg!(memusage().to_string());
             execute_on_commits_polyglot::<_, _>(
                 config,
-                &mut repositories,
+                repositories,
                 &repository,
-                &mut cumulative,
+                cumulative,
                 rw,
                 commits.into_iter(),
                 |root| CursorWithPersistence::new(root),
@@ -431,7 +431,7 @@ where
         let oid = if let Some(oid) = commits.next() {
             oid
         } else {
-            let c = repositories.pre_process_chunk(&mut rw, &repository, chunk_interval);
+            let c = repositories.pre_process_chunk(&mut rw, repository, chunk_interval);
             if c.is_empty() {
                 break;
             }
@@ -532,7 +532,7 @@ where
         let oid = if let Some(oid) = commits.next() {
             oid
         } else {
-            let c = repositories.pre_process_chunk(&mut rw, &repository, chunk_interval);
+            let c = repositories.pre_process_chunk(&mut rw, repository, chunk_interval);
             if c.is_empty() {
                 break;
             }
@@ -624,7 +624,7 @@ where
         let oid = if let Some(oid) = commits.next() {
             oid
         } else {
-            let c = repositories.pre_process_chunk(&mut rw, &repository, chunk_interval);
+            let c = repositories.pre_process_chunk(&mut rw, repository, chunk_interval);
             if c.is_empty() {
                 break;
             }
@@ -864,7 +864,7 @@ where
     // # code search
     loop {
         let Some(oid) = commits.next() else {
-            let c = repositories.pre_process_chunk(&mut rw, &repository, chunk_interval);
+            let c = repositories.pre_process_chunk(&mut rw, repository, chunk_interval);
             if c.is_empty() {
                 break;
             }

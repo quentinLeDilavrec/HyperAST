@@ -617,10 +617,10 @@ where
         let more = |dyn_builder: &mut _| {
             if More::USING {
                 let prepro = self.more.preprocessing(Type::Spaces).unwrap();
-                let subtr = hyperast::scripting::Subtr(kind, &dyn_builder);
+                let subtr = hyperast::scripting::Subtr(kind, dyn_builder);
                 use hyperast::scripting::Finishable;
                 let scripts = self.more.scripts();
-                let ss = prepro.finish_with_label(scripts, &subtr, &spacing).unwrap();
+                let ss = prepro.finish_with_label(scripts, &subtr, spacing).unwrap();
                 dyn_builder.add(ss);
             };
         };

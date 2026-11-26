@@ -753,7 +753,7 @@ fn show_trackings(
         };
         for (k, g) in greens {
             done.insert(k);
-            if let Some(b) = blues.get(&k) {
+            if let Some(b) = blues.get(k) {
                 for g in &g.rect {
                     for b in &b.rect {
                         render(g, b)
@@ -765,7 +765,7 @@ fn show_trackings(
             if done.contains(&k) {
                 continue;
             }
-            if let Some(g) = greens.get(&k) {
+            if let Some(g) = greens.get(k) {
                 for g in &g.rect {
                     for b in &b.rect {
                         render(g, b)
@@ -1032,7 +1032,7 @@ fn show_tree_view_of_tracking(
                 ui.ctx(),
                 res_impl.api_addr,
                 store.clone(),
-                &curr_commit,
+                curr_commit,
                 "",
             ));
         }
@@ -1136,7 +1136,7 @@ fn show_tree_view_of_tracking(
                 &curr.file.commit,
                 Some(past_commit),
                 &curr.path,
-                &flags,
+                flags,
             );
             attached.waiting.push((col, track_at_path));
         } else {
@@ -1170,7 +1170,7 @@ fn show_tree_view_of_tracking(
             let track_at_path = track_at_path(
                 ui.ctx(),
                 res_impl.api_addr,
-                &present_commit,
+                present_commit,
                 Some(past_commit),
                 &p,
                 flags,
@@ -1376,7 +1376,7 @@ fn show_code_view(
     if let Some(range) = first_ori.as_ref().and_then(|x| x.code.range.as_ref()) {
         let te = &aa.inner;
         let color = egui::Color32::RED.linear_multiply(0.1);
-        let rect = highlight_byte_range(ui, te, &range, color);
+        let rect = highlight_byte_range(ui, te, range, color);
     }
     // let first_targ = curr_view.effective_targets.get(0);
     // let first_targ = first_targ.and_then(|x| x.0.range.as_ref());
@@ -1391,7 +1391,7 @@ fn show_code_view(
     if let Some(range) = first_match {
         let te = &aa.inner;
         let color = egui::Color32::GREEN.linear_multiply(0.1);
-        let rect = highlight_byte_range(ui, te, &range, color);
+        let rect = highlight_byte_range(ui, te, range, color);
     }
 
     let te = aa.inner;

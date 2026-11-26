@@ -585,7 +585,7 @@ pub fn read_position_floating_lines(
     position: &Position,
     lines: usize,
 ) -> Result<(String, String, String), git2::Error> {
-    let blob = blob_position(repo, Oid::from_str(commit)?, &position)?;
+    let blob = blob_position(repo, Oid::from_str(commit)?, position)?;
     compute_range_floating(
         blob.content(),
         position,
@@ -630,7 +630,7 @@ pub fn read_position_floating(
     position: &Position,
     radius: usize,
 ) -> Result<(String, String, String), git2::Error> {
-    let blob = blob_position(repo, Oid::from_str(commit)?, &position)?;
+    let blob = blob_position(repo, Oid::from_str(commit)?, position)?;
     compute_range_floating(
         blob.content(),
         position,
@@ -662,7 +662,7 @@ where
     G: Fn(&[u8]) -> &[u8],
 {
     let range = position.range();
-    let before = f_start(&text.get(..range.start).ok_or_else(|| {
+    let before = f_start(text.get(..range.start).ok_or_else(|| {
         git2::Error::from_str(&format!(
             "range {:?} out of text ({}) {:?}",
             range,
@@ -670,7 +670,7 @@ where
             std::str::from_utf8(text)
         ))
     })?);
-    let after = f_end(&text.get(range.end..).ok_or_else(|| {
+    let after = f_end(text.get(range.end..).ok_or_else(|| {
         git2::Error::from_str(&format!(
             "range {:?} out of text ({}) {:?}",
             range,

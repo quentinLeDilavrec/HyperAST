@@ -270,7 +270,7 @@ pub fn baseline(
         tree_sitter_execute_count,
         move |cumulative, repository, _, executor| {
             parse_and_execute_on_commits_once_per_file(
-                cumulative, repository, commit, depth, &language, filter, executor,
+                cumulative, repository, commit, depth, language, filter, executor,
             )
         },
     );
@@ -297,7 +297,7 @@ pub fn baseline_prepare_blob_tree(
         tree_sitter_execute_count,
         |cumulative, repository, cache, executor| {
             parse_and_execute_on_commits_prepare_cache_trees_and_blobs2(
-                cumulative, cache, repository, commit, depth, &language, filter, executor,
+                cumulative, cache, repository, commit, depth, language, filter, executor,
             )
         },
     );
@@ -324,7 +324,7 @@ pub fn baseline_our_executor(
         tsquery_execute_count,
         |cumulative, repository, _, executor| {
             parse_and_execute_on_commits_once_per_file(
-                cumulative, repository, commit, depth, &language, filter, executor,
+                cumulative, repository, commit, depth, language, filter, executor,
             )
         },
     );
@@ -353,7 +353,7 @@ pub fn baseline_our_executor_cache_trees_and_blobs(
         tsquery_execute_count,
         |cumulative, repository, cache, executor| {
             parse_and_execute_on_commits_cache_trees_and_blobs(
-                cumulative, cache, repository, commit, depth, &language, filter, executor,
+                cumulative, cache, repository, commit, depth, language, filter, executor,
             )
         },
     );
@@ -380,7 +380,7 @@ pub fn baseline_our_executor_prepare_cache_trees_and_blobs(
         tsquery_execute_count,
         |cumulative, repository, cache, executor| {
             parse_and_execute_on_commits_prepare_cache_trees_and_blobs2(
-                cumulative, cache, repository, commit, depth, &language, filter, executor,
+                cumulative, cache, repository, commit, depth, language, filter, executor,
             )
         },
     );
@@ -409,7 +409,7 @@ pub fn baseline_our_executor_cache_trees_and_blobs_memo(
         tsquery_execute_count,
         |cumulative, repository, cache, executor| {
             parse_and_execute_on_commits_cache_trees_and_blobs_memo(
-                cumulative, cache, repository, commit, depth, &language, filter, executor,
+                cumulative, cache, repository, commit, depth, language, filter, executor,
             )
         },
     );
@@ -445,7 +445,7 @@ pub fn baseline_our_executor_prepare_cache_trees_and_blobs_precomp(
                 repository,
                 commit,
                 depth,
-                &language,
+                language,
                 filter,
                 executor,
             )
@@ -465,7 +465,7 @@ fn parse_and_execute_on_commits_once_per_file<
     filter: impl Clone + Fn(&str) -> bool,
     executor: impl Fn(&[u8], &tree_sitter::Tree, &mut R),
 ) -> Result<(), Error> {
-    let repository: &git2::Repository = &repository;
+    let repository: &git2::Repository = repository;
     let rw = commit_rw(commit, Some(depth), repository).unwrap();
 
     let mut cache = HashMap::<FileId, R>::new();
@@ -497,7 +497,7 @@ fn parse_and_execute_on_commits_once_per_file<
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 let mut r = R::default();
@@ -555,7 +555,7 @@ fn parse_and_execute_on_commits_cache_trees_and_blobs<'a, R: Default>(
             if let Some((tree, blob)) = cache.get(&file_id) {
                 let content = blob.content();
                 // execute query
-                executor(content, &tree, &mut res);
+                executor(content, tree, &mut res);
                 nodes_per_commit += tree.root_node().descendant_count();
                 // let duration = start_instant.elapsed();
                 // cumulative.push((Task::ExecuteQueryOnFile(())));
@@ -565,7 +565,7 @@ fn parse_and_execute_on_commits_cache_trees_and_blobs<'a, R: Default>(
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 //execute query
@@ -635,7 +635,7 @@ fn parse_and_execute_on_commits_cache_trees_and_blobs_memo<
 
                 let mut r = R::default();
                 //execute query
-                executor(content, &tree, &mut r);
+                executor(content, tree, &mut r);
 
                 nodes_per_commit += tree.root_node().descendant_count();
 
@@ -647,7 +647,7 @@ fn parse_and_execute_on_commits_cache_trees_and_blobs_memo<
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 let mut r = R::default();
@@ -714,7 +714,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs<'a, R: Default>(
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 // let duration = start_instant.elapsed();
@@ -752,7 +752,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs<'a, R: Default>(
                 let content = blob.content();
 
                 // execute query
-                executor(content, &tree, &mut res);
+                executor(content, tree, &mut res);
 
                 // let duration = start_instant.elapsed();
                 // cumulative.push((Task::ExecuteQueryOnFile(())));
@@ -762,7 +762,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs<'a, R: Default>(
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 //execute query
@@ -826,7 +826,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs2<'a, R: Default>(
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 // let duration = start_instant.elapsed();
@@ -844,7 +844,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs2<'a, R: Default>(
             if let Some((tree, blob)) = cache.get(&file_id) {
                 let content = blob.content();
                 //execute query
-                executor(content, &tree, &mut res);
+                executor(content, tree, &mut res);
             }
         }
 
@@ -900,7 +900,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs_precomp<'a, R: Def
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 let content = blob.content();
@@ -939,7 +939,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs_precomp<'a, R: Def
 
                 if !executor.can_skip(precomp) {
                     // execute query
-                    executor.execute((content, &tree), &mut res);
+                    executor.execute((content, tree), &mut res);
                 }
             } else {
                 let blob = repository.find_blob(oid).unwrap();
@@ -947,7 +947,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs_precomp<'a, R: Def
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 // TODO also make a new parse_and_execute for non prep using that
@@ -1017,7 +1017,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs_precomp2<'a, R: De
 
                 // parse file
                 let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&language).unwrap();
+                parser.set_language(language).unwrap();
                 let tree = parser.parse(content, None).unwrap();
 
                 // execute precomp
@@ -1036,7 +1036,7 @@ fn parse_and_execute_on_commits_prepare_cache_trees_and_blobs_precomp2<'a, R: De
                 let content = blob.content();
                 if !executor.can_skip(precomp) {
                     // execute query
-                    executor.execute((content, &tree), &mut res);
+                    executor.execute((content, tree), &mut res);
                 }
             }
         }

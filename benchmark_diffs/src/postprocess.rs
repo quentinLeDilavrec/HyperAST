@@ -866,7 +866,7 @@ pub fn print_mappings_no_ranges<
         }
     );
     let cols = [src_arena, mappings, dst_arena];
-    let sizes = cols.each_ref().map(|x| max_line_len(&x));
+    let sizes = cols.each_ref().map(|x| max_line_len(x));
     let mut cols = cols.each_ref().map(|x| x.lines());
     loop {
         let mut b = false;

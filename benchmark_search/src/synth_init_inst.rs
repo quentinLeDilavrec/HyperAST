@@ -180,7 +180,7 @@ pub fn per_blob<TS>(
         language,
         sub,
         queries,
-        |cumulative, mut repositories, executor| {
+        |cumulative, repositories, executor| {
             dbg!(memusage().to_string());
             let mut rw = commit_rw(commit, Some(depth), &repository.repo).unwrap();
             let commits = repositories.pre_process_chunk(&mut rw, &repository, first_chunk);
@@ -188,7 +188,7 @@ pub fn per_blob<TS>(
             dbg!(memusage().to_string());
             execute_on_commits_per_blob::<_, TS, _>(
                 config,
-                &mut repositories,
+                repositories,
                 &repository,
                 cumulative,
                 rw,
@@ -309,7 +309,7 @@ where
 
     dbg!(memusage().to_string());
 
-    let executor: UniqCollection = match CreatedExecutor::create(sub, &query, language) {
+    let executor: UniqCollection = match CreatedExecutor::create(sub, query, language) {
         Ok(executor) => executor,
         Err(err) => {
             std::eprintln!("{err}");
@@ -324,7 +324,7 @@ where
     let mut rw = commit_rw(commit, Some(config.depth), &repository.repo).unwrap();
     let commits = repositories.pre_process_chunk(&mut rw, &repository, first_chunk);
     cumulative.nodes_first_commit = if let Some(oid) = commits.first() {
-        let commit = repositories.get_commit(&repository.config, &oid).unwrap();
+        let commit = repositories.get_commit(&repository.config, oid).unwrap();
         let stores = repositories.processor.main_stores.with_ts::<TS>();
         stores.node_store.resolve(commit.ast_root).size()
     } else {
@@ -334,7 +334,7 @@ where
     cumulative.total_nodes = commits
         .iter()
         .map(|oid| {
-            let commit = repositories.get_commit(&repository.config, &oid).unwrap();
+            let commit = repositories.get_commit(&repository.config, oid).unwrap();
             let stores = repositories.processor.main_stores.with_ts::<TS>();
             stores.node_store.resolve(commit.ast_root).size()
         })

@@ -58,7 +58,7 @@ impl From<&egui::Ui> for AdvTheme<CodeTheme> {
 impl<Thm> std::ops::Deref for AdvTheme<&Thm> {
     type Target = Thm;
     fn deref(&self) -> &Self::Target {
-        &self.theme
+        self.theme
     }
 }
 

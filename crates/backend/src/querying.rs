@@ -1310,7 +1310,7 @@ fn run_query(
     let timeout = std::time::Duration::from_millis(100000);
     let max_matches = u64::MAX;
     let language = hyperast_gen_ts_java::language();
-    let query = hyperast_tsquery::Query::with_precomputed(&query, language, [precomp].as_slice())
+    let query = hyperast_tsquery::Query::with_precomputed(query, language, [precomp].as_slice())
         .unwrap()
         .1;
 

@@ -61,7 +61,7 @@ impl<'cache, Sys> CachingBlobWrapper2<'cache, Sys> {
         let blob = repository.find_blob(oid).unwrap();
         std::str::from_utf8(blob.content())?;
         let text = blob.content();
-        let full_node = wrapped(self.processors, &name, text);
+        let full_node = wrapped(self.processors, name, text);
         if let Ok(x) = &full_node {
             self.processors
                 // .mut_or_default::<Sys::Holder>().get_caches_mut()
@@ -126,7 +126,7 @@ impl<'cache, Sys> CachingBlobWrapper2<'cache, Sys> {
         // thread 'tokio-runtime-worker' panicked at cvs/git/src/java_processor.rs:112:26:
 
         let text = blob.content();
-        let full_node = wrapped(self.processors, &name, text);
+        let full_node = wrapped(self.processors, name, text);
         if let Ok(x) = &full_node {
             self.processors
                 .commit_proc_mut::<ProcessorHolder<T>>()

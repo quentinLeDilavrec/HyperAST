@@ -161,7 +161,7 @@ impl RepositoryProcessor {
         parameters: PPHandle<CppProc>,
     ) -> Result<super::FullNode, crate::ParseErr> {
         let mut handler = self.processing_systems.caching_blob_handler::<CppProc>();
-        handler.handle2(oid, repository, &name, parameters, |c, n, t| {
+        handler.handle2(oid, repository, name, parameters, |c, n, t| {
             let line_break = crate::_auto_configured_line_break(t);
             let holder = c.commit_proc_mut::<CppProcessorHolder>();
             let cpp_proc = holder.with_parameters_mut(parameters);

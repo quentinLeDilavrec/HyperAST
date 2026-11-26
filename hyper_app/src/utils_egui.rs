@@ -137,7 +137,7 @@ pub trait MyUiExt: UiExt {
                 if let std::collections::hash_map::Entry::Vacant(_) = file_result {
                     file_result.insert_entry(remote_fetch_file(
                         ui.ctx(),
-                        &api_addr,
+                        api_addr,
                         commit,
                         file_path,
                     ));
@@ -278,7 +278,7 @@ pub trait MyUiExt: UiExt {
                 ui.ctx(),
                 ui.style(),
                 &theme,
-                &code,
+                code,
                 language,
             );
             if wrap {

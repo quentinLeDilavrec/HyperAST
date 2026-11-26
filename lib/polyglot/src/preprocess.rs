@@ -367,7 +367,7 @@ impl TypeSys {
         }
     }
     fn add_token_hierarchy(&mut self, types: Vec<TsType>) {
-        let mut world = &mut self.types;
+        let world = &mut self.types;
         let names = &mut self.index;
         for ty in types {
             let mut builder = EntityBuilder::new();
@@ -451,7 +451,7 @@ impl TypeSys {
                     cmd.insert_one(*e, SubType);
                 }
             });
-        cmd.run_on(&mut world);
+        cmd.run_on(world);
         world
             .query_mut::<(&mut DChildren, &mut Vec<TsType>)>()
             .into_iter()
@@ -462,7 +462,7 @@ impl TypeSys {
                     cmd.insert_one(*e, Child);
                 }
             });
-        cmd.run_on(&mut world);
+        cmd.run_on(world);
     }
 }
 

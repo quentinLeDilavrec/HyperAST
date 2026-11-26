@@ -132,7 +132,7 @@ fn ui_detached_nodes<'a>(
             resp.inner.element.rect
         };
         for x in &mut r.matched {
-            if let Some(m_pos) = result.element.get(&x) {
+            if let Some(m_pos) = result.element.get(x) {
                 if !manual_links.rm_links.contains(&[src.clone(), x.clone()]) {
                     options.source(src_rect).sink(*m_pos).paint(ui.painter());
                 }
@@ -141,7 +141,7 @@ fn ui_detached_nodes<'a>(
             let show = |ui: &mut _, x: &_, id, o: &mut _| {
                 show_element(ui, &store, options, x, id, o, query_enabled_results)
             };
-            let m_rect = if let Some(m_pos) = result.element.get(&x) {
+            let m_rect = if let Some(m_pos) = result.element.get(x) {
                 *m_pos
             } else {
                 let id = ui.id().with(&x);
@@ -165,7 +165,7 @@ fn ui_detached_nodes<'a>(
                     x,
                     id,
                     &resp,
-                    Some(&src),
+                    Some(src),
                     &mut hovered_sink,
                 );
 
@@ -414,7 +414,7 @@ fn show_element(
 ) -> DetachedElementResp {
     let past = ui.painter().add(egui::Shape::Noop);
     let futur = ui.painter().add(egui::Shape::Noop);
-    let mut prepared = egui::Frame::window(&ui.style()).begin(ui);
+    let mut prepared = egui::Frame::window(ui.style()).begin(ui);
     let cui = &mut prepared.content_ui;
     if options.0.contains(Opt::Commit) {
         let prefix = x.file.commit.id.prefix(6).to_string();

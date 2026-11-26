@@ -141,7 +141,7 @@ impl crate::HyperApp {
         let mut helper = ToPollHelper {
             ctx: ui.ctx(),
             repo_id,
-            r: &r,
+            r: r,
             md_fetch: &mut self.data.fetched_commit_metadata,
             commit_slice,
             api_addr: &self.data.api_addr,
@@ -609,7 +609,7 @@ fn plot_graph_aux<'a>(
 
             if i == 1 {
                 let text = results_per_commit
-                    .and_then(|x| x.offset(&commit).map(|offset| x.vals_to_string(offset)));
+                    .and_then(|x| x.offset(commit).map(|offset| x.vals_to_string(offset)));
                 if let Some(text) = text {
                     plot_ui.text(
                         Text::new("text last", p.map(|x| x as f64).into(), text)
@@ -620,7 +620,7 @@ fn plot_graph_aux<'a>(
             }
 
             let vals_offset = results_per_commit
-                .and_then(|x| x.offset_with_variation(&commit, before, Some(&commit)));
+                .and_then(|x| x.offset_with_variation(commit, before, Some(commit)));
             if let Some(offset) = LEFT_VALS.then_some(()).and(vals_offset) {
                 let text = results_per_commit.unwrap().vals_to_string(offset);
                 plot_ui.text(
@@ -631,7 +631,7 @@ fn plot_graph_aux<'a>(
             }
 
             if results_per_commit
-                .and_then(|x| x._get_offset(&commit))
+                .and_then(|x| x._get_offset(commit))
                 .is_some()
             {
                 points_with_data.push(p.map(|x| x as f64));

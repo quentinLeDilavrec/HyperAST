@@ -359,7 +359,7 @@ where
                 let Some(sib) = cs.get(o) else {
                     break;
                 };
-                let k = stores.resolve_type(&sib);
+                let k = stores.resolve_type(sib);
                 if k.is_spaces() {
                     continue;
                 }

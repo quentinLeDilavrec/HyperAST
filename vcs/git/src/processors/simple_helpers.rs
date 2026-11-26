@@ -269,7 +269,7 @@ where
         if P::matches_file_name(&name) {
             let acc = &mut self.stack.last_mut().unwrap().acc;
             SimpleProcessor::<_, SimpleProc<P, TS>>::help_handle_file(
-                &mut self.prepro,
+                self.prepro,
                 acc,
                 oid,
                 &name,

@@ -116,7 +116,7 @@ impl super::HyperApp {
         let mut acc = vec![];
         let mut bad = 0;
         for paste in paste.split("\n") {
-            match commit::validate_pasted_project_url(&paste) {
+            match commit::validate_pasted_project_url(paste) {
                 Ok(x) => {
                     acc.push(Ok(x));
                 }
@@ -545,7 +545,7 @@ impl super::HyperApp {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     code_tracking::show_code_tracking_results(
                         ui,
-                        &api_addr,
+                        api_addr,
                         tracking,
                         tracking_result,
                         fetched_files,
@@ -558,7 +558,7 @@ impl super::HyperApp {
                     .show(ctx, |ui| {
                         tracking::long_tracking::show_results(
                             ui,
-                            &api_addr,
+                            api_addr,
                             aspects,
                             store.clone(),
                             long_tracking,
@@ -577,7 +577,7 @@ impl super::HyperApp {
                         // ));
                         *aspects_result = Some(code_aspects::remote_fetch_node_old(
                             ctx,
-                            &api_addr,
+                            api_addr,
                             store.clone(),
                             &aspects.commit,
                             &aspects.path,
@@ -720,7 +720,7 @@ pub fn show_menu<R>(
 ) -> egui::CollapsingResponse<R> {
     let title = selected.title();
     let id = ui.make_persistent_id(title.as_ref());
-    radio_collapsing(ui, id, title, selected, &wanted, add_body)
+    radio_collapsing(ui, id, title, selected, wanted, add_body)
 }
 
 pub(crate) fn show_project_selection(

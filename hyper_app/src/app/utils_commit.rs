@@ -162,7 +162,7 @@ impl<'a, 'b, 'c> super::code_editor::generic_text_buffer::TextBuffer
         true
     }
     fn as_reference(&self) -> &Self::Ref {
-        self.str.access((&self.forge, &self.commit))
+        self.str.access((&self.forge, self.commit))
     }
 
     fn insert_text(&mut self, text: &str, char_index: usize) -> usize {
@@ -181,11 +181,11 @@ impl<'a, 'b, 'c> super::code_editor::generic_text_buffer::TextBuffer
                 assert_eq!("commit", split[3].to_string());
                 self.commit.id = split[4].parse().unwrap();
             }
-            self.str.get((&self.forge, &self.commit));
+            self.str.get((&self.forge, self.commit));
             return text.chars().count();
         }
 
-        let mut t = self.str.get((&self.forge, &self.commit)).to_string();
+        let mut t = self.str.get((&self.forge, self.commit)).to_string();
 
         t.insert_str(byte_idx, text);
         let split: Vec<_> = t.split("/").collect();
@@ -198,7 +198,7 @@ impl<'a, 'b, 'c> super::code_editor::generic_text_buffer::TextBuffer
         self.commit.repo.name = split[2].to_string();
         self.commit.id = split[3].parse().unwrap();
 
-        self.str.get((&self.forge, &self.commit));
+        self.str.get((&self.forge, self.commit));
 
         text.chars().count()
     }
@@ -232,11 +232,11 @@ impl<'a, 'b, 'c> super::code_editor::generic_text_buffer::TextBuffer
                 assert_eq!("commit", split[3].to_string());
                 self.commit.id = split[4].parse().unwrap();
             }
-            self.str.get((&self.forge, &self.commit));
+            self.str.get((&self.forge, self.commit));
             return text.chars().count();
         }
 
-        let mut t = self.str.get((&self.forge, &self.commit)).to_string();
+        let mut t = self.str.get((&self.forge, self.commit)).to_string();
         {
             let byte_start = byte_index_from_char_index(&t, char_range.start);
             let byte_end = byte_index_from_char_index(&t, char_range.end);
@@ -253,7 +253,7 @@ impl<'a, 'b, 'c> super::code_editor::generic_text_buffer::TextBuffer
         self.commit.repo.name = split[2].to_string();
         self.commit.id = split[3].parse().unwrap();
 
-        self.str.get((&self.forge, &self.commit));
+        self.str.get((&self.forge, self.commit));
 
         text.chars().count()
     }
@@ -267,7 +267,7 @@ impl<'a, 'b, 'c> super::code_editor::generic_text_buffer::TextBuffer
     }
 
     fn take(&mut self) -> String {
-        self.str.get((&self.forge, &self.commit)).to_string()
+        self.str.get((&self.forge, self.commit)).to_string()
     }
 }
 

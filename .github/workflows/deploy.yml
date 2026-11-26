@@ -1,8 +1,30 @@
+# secrets.DISPATCH_TOKEN (to generate, then store in this repo's secrets)
+#   Triggers a workflow in HyperAST/HyperAST.github.io, so the built-in
+#   GITHUB_TOKEN cannot be used. Fine-grained PAT with:
+#   - Resource owner: HyperAST organization
+#   - Repository access: HyperAST/HyperAST.github.io only
+#   - Permission: Contents = Read and write
+#   (classic PAT alternative: `repo` scope). It expires: renew it if the
+#   dispatch step starts failing with 401/403/404.
 name: Dispatcher
 on:
   push:
     branches:
       - main
+  workflow_dispatch: # manual run: choose which parts to force-rebuild
+    inputs:
+      book:
+        description: "Force rebuild of the book"
+        type: boolean
+        default: true
+      gui:
+        description: "Force rebuild of the GUI (trunk build)"
+        type: boolean
+        default: true
+      doc:
+        description: "Force rebuild of the rust doc"
+        type: boolean
+        default: true
 
 jobs:
   dispatch:
@@ -10,46 +32,58 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Dispatch to workflows
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # Detect which published artifacts are affected by this push.
+      - uses: dorny/paths-filter@v3
+        id: changes
+        if: github.event_name == 'push'
+        with:
+          filters: |
+            book:
+              - 'book/**'
+            gui:
+              - 'hyper_app/**'
+              - 'lib/egui_addon/**'
+              - 'crates/hyper_ast/**'
+              - 'gen/tree-sitter/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+            doc:
+              - 'crates/**'
+              - 'gen/**'
+              - 'lib/**'
+              - 'vcs/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+
+      - name: Dispatch to HyperAST.github.io
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          # Manual runs use the inputs (no path filtering); pushes use the filter outputs.
+          # format() makes `false` a non-empty string, so the `||` fallback is not taken.
+          BOOK: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.book) || steps.changes.outputs.book }}
+          GUI: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.gui) || steps.changes.outputs.gui }}
+          DOC: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.doc) || steps.changes.outputs.doc }}
         run: |
-            curl -H "Accept: application/vnd.github.everest-preview+json" \
-            -H "Authorization: token ${{ secrets.DISPATCH_TOKEN }}" \
+          BOOK=${BOOK:-false}; GUI=${GUI:-false}; DOC=${DOC:-false}
+          if [ "$BOOK" != "true" ] && [ "$GUI" != "true" ] && [ "$DOC" != "true" ]; then
+            echo "No book/gui/doc changes, nothing to dispatch."
+            exit 0
+          fi
+          payload=$(jq -nc \
+            --arg sha "$GITHUB_SHA" \
+            --argjson book "$BOOK" \
+            --argjson gui "$GUI" \
+            --argjson doc "$DOC" \
+            '{event_type: "updated_hyperast", client_payload: {sha: $sha, book: $book, gui: $gui, doc: $doc}}')
+          echo "$payload"
+          curl --fail-with-body -sS \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: token $DISPATCH_TOKEN" \
             --request POST \
-            --data '{"event_type": "updated_book", "client_payload": { "foo": "bar" }}' https://api.github.com/repos/HyperAST/HyperAST.github.io/dispatches
-#   deploy:
-#     runs-on: ubuntu-latest
-#     permissions:
-#       contents: write  # To push a branch 
-#       pull-requests: write  # To create a PR from that branch
-#     steps:
-#     - uses: actions/checkout@v3
-#       with:
-#         fetch-depth: 0
-#     - name: Install latest mdbook
-#       run: |
-#         tag=$(curl 'https://api.github.com/repos/rust-lang/mdbook/releases/latest' | jq -r '.tag_name')
-#         url="https://github.com/rust-lang/mdbook/releases/download/${tag}/mdbook-${tag}-x86_64-unknown-linux-gnu.tar.gz"
-#         mkdir mdbook
-#         curl -sSL $url | tar -xz --directory=./mdbook
-#         echo `pwd`/mdbook >> $GITHUB_PATH
-#     - name: Deploy GitHub Pages
-#       run: |
-#         # This assumes your book is in the root of your repository.
-#         # Just add a `cd` here if you need to change to another directory.
-        
-#         cd book
-#         mdbook build
-
-#         git config --global user.name "Deploy book from CI into github page"
-#         git config --global user.email ""
-#         # git clone git@github.com:HyperAST/HyperAST.github.io.git 
-#         ssh-agent sh -c 'echo "${{ secrets.GH_PAGE_SHA }}" | ssh-add - && git clone git@github.com:HyperAST/HyperAST.github.io.git'
-#         cd HyperAST.github.io
-
-#         # Delete the ref to avoid keeping history.
-#         git update-ref -d refs/heads/master
-#         rm -rf *
-#         mv ../book/* .
-#         git add .
-#         git commit -m "Deploy $GITHUB_SHA to Hyper.github.io"
-#         git push --force
+            --data "$payload" \
+            https://api.github.com/repos/HyperAST/HyperAST.github.io/dispatches

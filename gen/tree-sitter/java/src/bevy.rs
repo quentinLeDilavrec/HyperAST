@@ -47,6 +47,7 @@ use hyperast::store::nodes::bevy_ecs;
 pub type SimpleStores<TS> = hyperast::store::SimpleStores<TS, NodeStore>;
 
 #[cfg(feature = "impact")]
+#[rustfmt::skip] // the file is missing, rustfmt would fail to resolve it even with the feature off
 mod reference_analysis;
 // use reference_analysis::build_ana;
 #[cfg(feature = "impact")]

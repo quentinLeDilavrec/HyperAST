@@ -1,0 +1,101 @@
+name: CI
+
+# Kept deliberately cheap:
+# - one Linux job (1x minute multiplier), so checkout/toolchain/cache setup is paid once
+# - cheapest checks first (fmt), so failures stop the job early
+# - skipped for docs-only changes and draft PRs
+# - superseded runs on the same ref are cancelled
+# - cache is only written from `main`, PRs just restore it
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "book/**"
+      - "**/*.md"
+      - "CITATION.cff"
+      - "LICENSE"
+      - "flake.*"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/make_release.yml"
+      - ".github/workflows/update-flake-lock.yml"
+      - ".github/workflows/benchmark.yaml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "book/**"
+      - "**/*.md"
+      - "CITATION.cff"
+      - "LICENSE"
+      - "flake.*"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/make_release.yml"
+      - ".github/workflows/update-flake-lock.yml"
+      - ".github/workflows/benchmark.yaml"
+  workflow_dispatch:
+    inputs:
+      full_tests:
+        description: "Also run the whole test suite (known failures, never blocks)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0 # no benefit on a fresh runner, and it bloats the cache
+  CARGO_PROFILE_DEV_DEBUG: 0 # smaller artifacts, faster link, smaller cache
+  CARGO_NET_RETRY: 5
+
+jobs:
+  check:
+    name: fmt, clippy, tests
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # rust-toolchain.toml also asks for wasm32, rust-src and rust-analysis,
+      # which are not needed here. Install the same channel with a minimal
+      # profile and override the file through RUSTUP_TOOLCHAIN.
+      - name: Install toolchain
+        run: |
+          channel=$(sed -nE 's/^channel *= *"(.*)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal \
+            --component clippy --component rustfmt --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      # Covers lib, bins, tests, examples and benches of the default members
+      # (see `default-members` in Cargo.toml), so it also proves everything compiles.
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # Only crates whose tests currently pass. Other crates have known failing
+      # tests (todo!(), network, git, local datasets): move them in here as
+      # they get fixed.
+      - name: Test
+        run: >
+          cargo test --locked
+          -p hyperast_gen_ts_c
+          -p hyperast_gen_ts_javascript
+          -p hyperast_gen_ts_python
+          -p polyglot
+
+      - name: Test (everything, non-blocking)
+        if: github.event_name == 'workflow_dispatch' && inputs.full_tests
+        continue-on-error: true
+        run: cargo test --locked --no-fail-fast

@@ -19,18 +19,21 @@
 //!
 //! ## topological index
 //! [topological_offset]
-//!     - post-order
+//! - post-order
+//!
 //! ##  path
 //! [offsets_and_nodes]
-//!     - list of offsets
+//! - list of offsets
+//!
 //! ## collection of path
-//!     Optimization related, sometimes necessary to have acceptable perfs.
-//!     - list of paths
-//!     - it of paths
-//!     - topo ordered list of paths
-//!       incremental compute
-//!     - reversed dag of paths
-//!       mem optimization,
+//! Optimization related, sometimes necessary to have acceptable perfs.
+//! - list of paths
+//! - it of paths
+//! - topo ordered list of paths
+//!   incremental compute
+//! - reversed dag of paths
+//!   mem optimization,
+//!
 //! ## with hidden nodes (spaces, abstract nodes,....)
 
 use crate::store::defaults::NodeIdentifier;

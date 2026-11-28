@@ -244,14 +244,14 @@ fn test_pre_post_mcc_per_file() -> mlua::Result<()> {
     lua.load(
         r#"
     local mcc_per_file = {}
-    local path = []
+    local path = {}
     -- return false to stop descending
     function pre(s)
         if s.is_directory()
         and c.mcc > 10 then
             path.push(s.name)
             return true
-        else if s.is_file()
+        elseif s.is_file()
         and c.mcc > 10 then
             path.push(s.name)
             mcc_per_file.insert(
@@ -281,14 +281,14 @@ fn test_pre_post_max_mcc_file() -> mlua::Result<()> {
         r#"
         local max_mcc = 0
         local file = ""
-        local path = []
+        local path = {}
         -- return false to stop descending
         function pre(s)
             if s.is_directory()
             and c.mcc > max_mcc then
                 path.push(s.name)
                 return true
-            else if s.is_file()
+            elseif s.is_file()
             and c.mcc > max_mcc then
                 file = vector.join("/", path, s.name)
                 max_mcc = c.mcc
@@ -315,14 +315,14 @@ fn test_pre_post_max_mcc_ratio() -> mlua::Result<()> {
         r#"
         local max_ratio = 0
         local file = ""
-        local path = []
+        local path = {}
         -- return false to stop descending
         function pre(s)
             if s.is_directory() or s.is_file()
             and c.mcc / c.lines > max_ratio then
                 path.push(s.name)
                 return true
-            else if s.is_method()
+            elseif s.is_method()
             and c.mcc / c.lines > max_mcc then
                 file = vector.join("/", path, s.name)
                 max_ratio = c.mcc / c.lines

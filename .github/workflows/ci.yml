@@ -90,6 +90,7 @@ jobs:
       - name: Test
         run: >
           cargo test --locked
+          -p hyperast
           -p hyperast_gen_ts_c
           -p hyperast_gen_ts_javascript
           -p hyperast_gen_ts_python

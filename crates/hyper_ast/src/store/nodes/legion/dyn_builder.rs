@@ -1,5 +1,8 @@
 //! Mixing hecs entity builder with legion intoComponentSource
-//! ```
+//!
+//! Not compiled as a doc-test because `EntityBuilder::new` is crate-private,
+//! see the `example` unit test below for the checked version.
+//! ```ignore
 //! let mut world = legion::World::new(Default::default());
 //! let mut components = EntityBuilder::new();
 //! components.add(42i32);
@@ -17,7 +20,9 @@
 // WIP
 // TODO try to use it in generators to facilitate adding new metadata
 //! # Possible build facilities
-//! ```
+//!
+//! Design sketch, not compiled.
+//! ```ignore
 //! struct Builder<T, S> {
 //!     inner: BuiltEntity,
 //!     phantom: PhantomData<T,S>

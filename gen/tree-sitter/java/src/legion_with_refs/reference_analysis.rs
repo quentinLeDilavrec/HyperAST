@@ -1,5 +1,5 @@
-use super::NodeIdentifier;
 use super::ANA;
+use super::NodeIdentifier;
 use crate::impact::partial_analysis::PartialAnalysis;
 use crate::types::TIdN;
 use crate::types::Type;
@@ -7,8 +7,8 @@ use hyperast::filter::BF;
 use hyperast::filter::{Bloom, BloomSize};
 use hyperast::impact::BulkHasher;
 use hyperast::store::labels::LabelStore;
-use hyperast::store::nodes::legion::PendingInsert;
 use hyperast::store::nodes::EntityBuilder;
+use hyperast::store::nodes::legion::PendingInsert;
 use hyperast::types::LabelStore as _;
 use hyperast::types::Tree;
 use hyperast::types::TypeTrait;

@@ -2,7 +2,7 @@ use hyperast::store::SimpleStores;
 use tree_sitter_graph::GenQuery;
 
 use crate::legion_with_refs;
-use crate::tsg::{configure, init_globals, Functions, ROOT_NODE_VAR};
+use crate::tsg::{Functions, ROOT_NODE_VAR, configure, init_globals};
 
 const CODE0: &str = include_str!("AAA.java");
 const SOURCE0: &str = include_str!("java.tsg");

@@ -20,6 +20,7 @@ pub mod action_generator_tests;
 pub mod apply_actions_tests;
 pub mod examples;
 pub mod hungarian_tests;
+pub mod java_apply_tests;
 pub mod lazy_decompression_tests;
 pub mod pair_tests;
 pub mod simple_examples;

@@ -320,7 +320,7 @@ fn move_and_update() {
             tree!(0, "a"; [
                 tree!(0, "b"),
                 tree!(0, "d"; [
-                    tree!(0, "c"; [
+                    tree!(0, "C"; [
                         tree!(0, "e")
                     ]),
                 ]),

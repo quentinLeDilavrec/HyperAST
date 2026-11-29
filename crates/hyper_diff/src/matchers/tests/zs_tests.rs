@@ -8,9 +8,13 @@ use crate::tests::examples::{example_gt_java_code, example_gt_slides, example_zs
 
 #[test]
 fn test_zs_paper_for_initial_layout() {
-    let (label_store, ..) = vpair_to_stores(example_zs_paper());
-    println!("{}", label_store.resolve(&0).to_owned());
-    // assert_eq!(label_store.resolve(&0).to_owned(), b"");
+    let (stores, ..) = vpair_to_stores(example_zs_paper());
+    // label ids start at 1 (0 is not a valid id), each distinct label is interned once
+    for l in ["f", "d", "q", "c", "b", "e", "a"] {
+        let id = stores.get(l).unwrap_or_else(|| panic!("missing label {l}"));
+        assert_ne!(id, 0);
+        assert_eq!(stores.resolve(&id), l);
+    }
 }
 
 #[test]

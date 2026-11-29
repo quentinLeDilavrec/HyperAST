@@ -1,7 +1,7 @@
 use std::fmt;
 
 use hyperast::types::{
-    DecompressedFrom, LabelStore, Labeled, NodeStore, NodeStoreExt, Stored, Typed, WithChildren,
+    DecompressedFrom, LabelStore, Labeled, NodeStore, NodeStoreExt, Stored, WithChildren,
 };
 
 use crate::actions::Actions;
@@ -166,10 +166,7 @@ fn test_with_action_example() {
 
     let mut root = vec![src];
     {
-        let node = node_store.resolve(&root[0]);
-        let t = node.get_type();
-        let l = node.try_get_label().cloned();
-        node_store.build_then_insert(root[0], t, l, vec![]);
+        node_store.build_then_insert(root[0], None, None, vec![]);
     }
     apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
     let then = root; //ActionsVec::apply_actions(actions.iter(), *src, &mut node_store);

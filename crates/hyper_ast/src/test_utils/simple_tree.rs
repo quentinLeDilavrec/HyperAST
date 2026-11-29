@@ -236,9 +236,9 @@ pub struct Tree {
 impl types::NodeStoreExt<Tree> for NS<Tree> {
     fn build_then_insert(
         &mut self,
-        _i: <Tree as types::Stored>::TreeId,
-        t: <Tree as types::Typed>::Type,
-        l: Option<<Tree as types::Labeled>::Label>,
+        i: <Tree as types::Stored>::TreeId,
+        t: Option<<Tree as types::Typed>::Type>,
+        l: Option<Option<<Tree as types::Labeled>::Label>>,
         cs: Vec<<Tree as Stored>::TreeId>,
     ) -> <Tree as Stored>::TreeId {
         // same derivation as in `store_aux`, such that equal trees are the same node
@@ -249,15 +249,25 @@ impl types::NodeStoreExt<Tree> for NS<Tree> {
             size += c.size;
             height = height.max(c.height);
         }
+        let n = &self.v[i as usize];
+        let label = if let Some(l) = l {
+            l.unwrap_or(0)
+        } else {
+            n.label
+        };
         let node = Tree {
-            t,
-            label: l.unwrap_or(0),
+            t: t.unwrap_or(n.t),
+            label,
             children: cs,
             size,
             height: height + 1,
             bytes: 0,
         };
         self.get_or_insert(node)
+    }
+
+    fn children_of(&self, id: &<Tree as Stored>::TreeId) -> Vec<<Tree as Stored>::TreeId> {
+        self.v[*id as usize].children.clone()
     }
 }
 

@@ -893,217 +893,210 @@ where
     }
 }
 
-impl<
-    TS: JavaEnabledTypeStore + 'static + RoleStore<Role = Role, IdF = u16>,
-    More: tree_gen::Prepro<SimpleStores<TS>, Scope = hyperast::scripting::Acc>
-        + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
-    const HIDDEN_NODES: bool,
-> NodeStoreExt<HashedNodeRef<'_>> for JavaTreeGen<'_, '_, TS, SimpleStores<TS>, More, HIDDEN_NODES>
+impl<'stores, TS, More, const HIDDEN_NODES: bool>
+    JavaTreeGen<'stores, '_, TS, SimpleStores<TS>, More, HIDDEN_NODES>
 where
-    TS::Ty: TypeTrait,
+    TS: JavaEnabledTypeStore + 'static + RoleStore<Role = Role, IdF = u16>,
+    More: tree_gen::Prepro<SimpleStores<TS>>
+        + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
 {
-    #[allow(unused)]
+    fn java_type_of(node: &HashedNodeRef<'_>) -> Type {
+        let tid = std::any::TypeId::of::<TS::Ty>();
+        TS::resolve(<TS as hyperast::types::TypeStore>::decompress_type(
+            node, tid,
+        ))
+    }
+
+    /// What the accumulator of a parent needs to know about the already built child `c`.
+    ///
+    /// It is what [`Local`] would hold if `c` was just built by the visitor.
+    /// `role` is the role of `c` in its new parent.
+    fn local_of_built(&self, c: NodeIdentifier, role: Option<Role>) -> Local {
+        use hyperast::store::nodes::compo;
+        let node = self.stores.node_store.resolve(c);
+        let kind = Self::java_type_of(&node);
+        let md = self.md_cache.get(&c);
+        let (metrics, mcc, precomp_queries) = if let Some(md) = md {
+            (md.metrics, md.mcc.clone(), md.precomp_queries)
+        } else {
+            // Nodes that are not built with `make` are not in the cache, e.g., spaces.
+            // Their metrics are read back from the node, they are stored as when it was built.
+            let hashs = SyntaxNodeHashs {
+                structt: WithHashs::hash(&node, SyntaxNodeHashsKinds::Struct),
+                label: WithHashs::hash(&node, SyntaxNodeHashsKinds::Label),
+                syntax: WithHashs::hash(&node, SyntaxNodeHashsKinds::Syntax),
+            };
+            // leaves do not store their size, and spaces do not count in some of them
+            let spaces = kind == Type::Spaces;
+            let metrics = SubTreeMetrics {
+                size: node.size().to_u32().unwrap(),
+                height: if spaces {
+                    0
+                } else {
+                    node.height().to_u32().unwrap()
+                },
+                size_no_spaces: if spaces {
+                    0
+                } else {
+                    node.size_no_spaces().to_u32().unwrap()
+                },
+                hashs,
+                line_count: node.line_count().to_u32().unwrap(),
+            };
+            let mcc = (node.get_component::<Mcc>()).map_or_else(|_| Mcc::new(&kind), |x| x.clone());
+            let precomp =
+                (node.get_component::<compo::Precomp<PrecompQueries>>()).map_or(0, |x| x.0);
+            (metrics, mcc, precomp)
+        };
+        Local {
+            compressed_node: c,
+            metrics,
+            #[cfg(feature = "impact")]
+            ana: md.and_then(|md| md.ana.clone()),
+            mcc,
+            role,
+            precomp_queries,
+            stmt_count: (node.get_component::<compo::StmtCount>()).map_or(0, |x| x.0),
+            member_import_count: (node.get_component::<compo::MemberImportCount>())
+                .map_or(0, |x| x.0),
+        }
+    }
+
+    fn bytes_len_of(&self, id: NodeIdentifier) -> usize {
+        let node = self.stores.node_store.resolve(id);
+        use hyperast::types::WithSerialization;
+        node.try_bytes_len().unwrap()
+        // use hyperast::store::nodes::compo;
+        // node.get_component::<compo::BytesLen>().map_or(0, |x| x.0)
+    }
+}
+
+/// Rebuild nodes, e.g., to apply an edit script, see [`NodeStoreExt`].
+///
+/// Nodes are built with the same machinery as when parsing (see [`TreeGen::make`]):
+/// metrics, hashes, metadata and deduplication are computed out of the children.
+/// So a rebuilt node equal to an existing one is the existing one,
+/// e.g., rebuilding a node with its own type, label and children gives the same node,
+/// and applying an edit script on a tree gives back the target tree if it already exists.
+///
+/// Limitations:
+/// - Roles (i.e., tree-sitter fields) are carried over from the replaced node to the children that are
+///   still there, new children have none. It only matters for new nodes: a rebuilt node equal to
+///   an existing one has the roles of the existing one.
+/// - Impact analysis is not recomputed.
+impl<'stores, 'a, TS, More, const HIDDEN_NODES: bool> NodeStoreExt<HashedNodeRef<'a>>
+    for JavaTreeGen<'stores, '_, TS, SimpleStores<TS>, More, HIDDEN_NODES>
+where
+    TS: JavaEnabledTypeStore + 'static + RoleStore<Role = Role, IdF = u16>,
+    More: tree_gen::Prepro<SimpleStores<TS>>
+        + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
+{
     fn build_then_insert(
         &mut self,
         i: NodeIdentifier,
-        t: AnyType,
-        l: Option<LabelIdentifier>,
+        t: Option<AnyType>,
+        l: Option<Option<LabelIdentifier>>,
         cs: Vec<NodeIdentifier>,
     ) -> NodeIdentifier {
-        todo!();
-        // if t.is_spaces() {
-        //     //     // TODO improve ergonomics
-        //     //     // should ge spaces as label then reconstruct spaces and insert as done with every other nodes
-        //     //     // WARN it wont work for new spaces (l parameter is not used, and label do not return spacing)
-        //     let spacing = self
-        //         .stores
-        //         .label_store
-        //         .resolve(&l.unwrap())
-        //         .as_bytes()
-        //         .to_vec();
-        //     self.make_spacing(spacing);
-        //     return i;
-        // }
-        let mut acc: Acc = {
-            let kind = t;
-            let kind = todo!();
-            let prepro = todo!(); //self.more.preprocessing(&*self.stores,kind).unwrap();
-            Acc {
-                labeled: l.is_some(),
-                start_byte: 0,
-                end_byte: 0,
-                metrics: Default::default(),
-                #[cfg(feature = "impact")]
-                ana: None,
-                mcc: Mcc::new(&kind),
-                padding_start: 0,
-                indentation: vec![],
-                simple: BasicAccumulator {
-                    kind,
-                    children: vec![],
-                },
-                no_space: vec![],
-                role: Default::default(),
-                precomp_queries: Default::default(),
-                prepro,
-                stmt_count: 0,
-                member_import_count: 0,
-            }
+        use hyperast::types::Labeled;
+        use hyperast::types::{HyperType, WithRoles};
+
+        let node = self.stores.node_store.resolve(i);
+        let kind: Type = if let Some(t) = t {
+            t.as_any()
+                .downcast_ref::<Type>()
+                .copied()
+                .expect("the type of a java node is expected")
+        } else {
+            node.get_component::<hyperast::types::TypeU16<crate::Lang>>()
+                .copied()
+                .expect("the type of a java node is expected")
+                .e()
         };
-        for c in cs {
-            let local = {
-                // print_tree_syntax(&self.stores.node_store, &self.stores.label_store, &c);
-                // println!();
-                let md = self.md_cache.get(&c);
-                #[cfg(feature = "impact")]
-                panic!("does not support impact analysis in and code modifications");
-                let (metrics, mcc) = if let Some(md) = md {
-                    let metrics = md.metrics;
-                    let mcc = md.mcc.clone();
-                    (metrics, mcc)
-                } else {
-                    let node: HashedNodeRef<_> = self.stores.node_store.resolve(c);
-                    let hashs = SyntaxNodeHashs {
-                        structt: WithHashs::hash(&node, SyntaxNodeHashsKinds::Struct),
-                        label: WithHashs::hash(&node, SyntaxNodeHashsKinds::Label),
-                        syntax: WithHashs::hash(&node, SyntaxNodeHashsKinds::Syntax),
-                    };
-                    let kind: TS::Ty = todo!(); //node.get_type();
-                    let metrics = SubTreeMetrics {
-                        size: node.size().to_u32().unwrap(),
-                        height: node.height().to_u32().unwrap(),
-                        size_no_spaces: node.size_no_spaces().to_u32().unwrap(),
-                        hashs,
-                        line_count: node.line_count().to_u32().unwrap(),
-                    };
-                    let mcc = node
-                        .get_component::<Mcc>()
-                        .map_or(Mcc::new(&kind), |x| x.clone());
-                    (metrics, mcc)
-                };
-                Local {
-                    compressed_node: c,
-                    metrics,
-                    #[cfg(feature = "impact")]
-                    ana: None,
-                    mcc,
-                    role: acc.role.current,
-                    precomp_queries: todo!(),
-                    stmt_count: acc.stmt_count,
-                    member_import_count: acc.member_import_count,
-                }
-            };
-            let global = StatsGlobalData::default();
-            let full_node = FullNode { global, local };
-            acc.push(full_node);
+
+        let l = l.unwrap_or_else(|| node.try_get_label().copied());
+        let label: Option<String> = l.map(|l| self.stores.label_store.resolve(&l).to_string());
+
+        if kind == Type::Spaces {
+            // spaces are leaves built apart, with a dedicated hash
+            let spacing = label.expect("spaces have a label, i.e., the spacing");
+            assert!(cs.is_empty(), "spaces cannot have children");
+            return self.make_spacing(spacing.as_bytes()).compressed_node;
         }
-        let post = {
-            let more = &mut self.more;
-            let node_store = &mut self.stores.node_store.inner;
-            let label_store = &mut self.stores.label_store;
-            let label_id = l;
-            let label = label_id.map(|l| label_store.resolve(&l));
 
-            let interned_kind = TS::intern(acc.simple.kind);
-            let metrics = acc.metrics.finalize(&interned_kind, &label);
-
-            let hsyntax = metrics.hashs.most_discriminating();
-            let hashable = &hsyntax;
-
-            let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
-
-            let dedup = &mut self.stores.node_store.dedup;
-            let dedup = self.dedup.as_mut().map_or(dedup, |x| &mut x.0);
-            let insertion = node_store.prepare_insertion(dedup, &hashable, eq);
-
-            if let Some(id) = insertion.occupied_id() {
-                let md = self.md_cache.get(&id).unwrap();
-                Local {
-                    compressed_node: id,
-                    metrics: md.metrics,
-                    #[cfg(feature = "impact")]
-                    ana: md.ana.clone(),
-                    mcc: md.mcc.clone(),
-                    role: acc.role.current,
-                    precomp_queries: md.precomp_queries,
-                    stmt_count: acc.stmt_count,
-                    member_import_count: acc.member_import_count,
-                }
-            } else {
-                use hyperast::store::nodes::compo;
-                let mut metrics = metrics.map_hashs(|h| h.build());
-                let own_line_count = tree_gen::newline_count(&label);
-                metrics.line_count += own_line_count;
-                let bytes_len = compo::BytesLen((acc.end_byte - acc.start_byte) as u32);
-
-                let vacant = insertion.vacant();
-                let node_store: &_ = vacant.1.1;
-                let stores = SimpleStores {
-                    type_store: self.stores.type_store,
-                    node_store,
-                    label_store: &self.stores.label_store,
-                };
-
-                let children_is_empty = acc.simple.children.is_empty();
-
-                let mut dyn_builder = subtree_builder::<TS>(interned_kind);
-                dyn_builder.add(bytes_len);
-
-                let current_role = Option::take(&mut acc.role.current);
-                acc.role.add_md(&mut dyn_builder);
-                if Mcc::persist(&acc.simple.kind) {
-                    dyn_builder.add(acc.mcc.clone());
-                }
-                if let Some(label_id) = label_id {
-                    dyn_builder.add(label_id);
-                }
-                if More::ENABLED {
-                    acc.precomp_queries |= more.match_precomp_queries(stores, &acc, label);
-                    tree_gen::add_md_precomp_queries(&mut dyn_builder, acc.precomp_queries);
-                }
-                if More::GRAPHING {
-                    more.compute_tsg(stores, &acc, label).unwrap();
-                }
-                #[cfg(feature = "impact")]
-                reference_analysis::add_md_ref_ana(
-                    &mut dyn_builder,
-                    children_is_empty,
-                    acc.ana.as_ref(),
-                );
-                let hashs = metrics.add_md_metrics(&mut dyn_builder, children_is_empty);
-                hashs.persist(&mut dyn_builder);
-                if !children_is_empty && acc.simple.children.len() != acc.no_space.len() {
-                    let children = acc.no_space;
-                    tree_gen::add_cs_no_spaces(&mut dyn_builder, children);
-                }
-                acc.simple
-                    .add_primary(&mut dyn_builder, interned_kind, label_id);
-                let compressed_node = vacant.insert_built(dyn_builder.build());
-
-                // TODO see if possible to only keep md in md_cache, but would need a generational cache I think
-                self.md_cache.insert(
-                    compressed_node,
-                    MD {
-                        metrics,
-                        #[cfg(feature = "impact")]
-                        ana: acc.ana.clone(),
-                        mcc: acc.mcc.clone(),
-                        precomp_queries: acc.precomp_queries,
-                    },
-                );
-                Local {
-                    compressed_node,
-                    metrics,
-                    #[cfg(feature = "impact")]
-                    ana: acc.ana,
-                    mcc: acc.mcc,
-                    role: current_role,
-                    precomp_queries: todo!(),
-                    stmt_count: acc.stmt_count,
-                    member_import_count: acc.member_import_count,
-                }
-            }
+        // The roles of the children that are still there are kept.
+        let old_cs = self.children_of(&i);
+        let old_roles: Vec<Option<Role>> = {
+            let old = self.stores.node_store.resolve(i);
+            (0..old_cs.len())
+                .map(|o| WithRoles::role_at::<Role>(&old, o as u16))
+                .collect()
         };
-        post.compressed_node
+        let mut used = vec![false; old_cs.len()];
+        let roles = cs.iter().map(|c| {
+            let o = (old_cs.iter().enumerate()).position(|(o, x)| x == c && !used[o])?;
+            used[o] = true;
+            old_roles[o]
+        });
+        let roles: Vec<_> = roles.collect();
+
+        // Children cover the whole node, but possibly some bytes that are only in the replaced node.
+        let bytes_len = if cs.is_empty() && label.is_some() {
+            label.as_ref().map_or(0, |l| l.len())
+        } else {
+            let old_in_children = old_cs.iter().map(|c| self.bytes_len_of(*c)).sum();
+            let uncovered = self.bytes_len_of(i).saturating_sub(old_in_children);
+            let in_children: usize = cs.iter().map(|c| self.bytes_len_of(*c)).sum();
+            in_children + uncovered
+        };
+
+        // same initialization as `ZippedTreeGen::init_val`
+        let mut acc = Acc {
+            simple: BasicAccumulator::new(kind),
+            no_space: vec![],
+            labeled: label.is_some(),
+            start_byte: 0,
+            end_byte: bytes_len,
+            metrics: Default::default(),
+            #[cfg(feature = "impact")]
+            ana: self.build_ana(&kind),
+            mcc: Mcc::new(&kind),
+            padding_start: 0,
+            indentation: vec![],
+            role: Default::default(),
+            precomp_queries: Default::default(),
+            prepro: if More::USING {
+                Some(self.more.preprocessing(kind).unwrap())
+            } else {
+                None
+            },
+            stmt_count: kind.is_statement() as u8,
+            member_import_count: (kind == Type::Import || kind.is_member()) as u8,
+        };
+
+        for (c, role) in cs.into_iter().zip(roles) {
+            let local = self.local_of_built(c, role);
+            let global = StatsGlobalData::default();
+            ZippedTreeGen::acc(self, &mut acc, FullNode { global, local });
+        }
+
+        let mut global = Global::from(TextedGlobalData::new(Default::default(), &[]));
+        let node = self.make(&mut global, acc, label.as_deref());
+        node.local.compressed_node
+    }
+
+    //     fn type_and_label(&self, id: &NodeIdentifier) -> (AnyType, Option<LabelIdentifier>) {
+    //         use hyperast::types::{HyperType, Labeled};
+    //         let node = self.stores.node_store.resolve(*id);
+    //         let kind = Self::java_type_of(&node);
+    //         // SAFETY: the type is a java one, the same as in `Typed::get_type` of a `HashedNodeRef`
+    //         let kind = unsafe { AnyType::make(kind.as_static()) };
+    //         (kind, node.try_get_label().copied())
+    //     }
+
+    fn children_of(&self, id: &NodeIdentifier) -> Vec<NodeIdentifier> {
+        use hyperast::types::WithChildren;
+        let node = self.stores.node_store.resolve(*id);
+        node.children().map_or_else(Vec::new, |cs| cs.collect())
     }
 }

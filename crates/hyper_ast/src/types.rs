@@ -906,14 +906,31 @@ pub trait NodeStoreMut<T: Stored> {
     fn get_or_insert(&mut self, node: T) -> T::TreeId;
 }
 
+/// A store where nodes can be rebuilt from their parts, e.g. to apply an edit script.
+///
+/// Nodes are immutable (and potentially shared), "modifying" one means building a new one
+/// out of the (type, label, children) of the previous one, with some of them changed.
+/// Stores deduplicating nodes should return the id of the existing node if there is one.
 pub trait NodeStoreExt<T: TypedTree> {
+    /// Build a node of type `t`, with label `l` and children `cs`, then insert it in the store.
+    ///
+    /// `i` is the node that is being replaced, i.e., the previous version of the built node.
+    /// It lets the store inherit what cannot be derived from the other parameters,
+    /// e.g., the length in bytes of a leaf with no label.
     fn build_then_insert(
         &mut self,
         i: T::TreeId,
-        t: T::Type,
-        l: Option<T::Label>,
+        t: Option<T::Type>,
+        l: Option<Option<T::Label>>,
         cs: Vec<T::TreeId>,
     ) -> T::TreeId;
+
+    //     /// The type and label of the node `id`, i.e., what should be given to
+    //     /// [`Self::build_then_insert`] to rebuild it, along with [`Self::children_of`].
+    //     fn type_and_label(&self, id: &T::TreeId) -> (T::Type, Option<T::Label>);
+    //
+    /// The children of the node `id`, empty for a leaf.
+    fn children_of(&self, id: &T::TreeId) -> Vec<T::TreeId>;
 }
 
 pub type OwnedLabel = String;

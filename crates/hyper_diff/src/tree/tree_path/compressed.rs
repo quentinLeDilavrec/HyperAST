@@ -1,3 +1,4 @@
+#[cfg(test)]
 use hyperast::position::position_accessors::SharedPath;
 
 use super::*;
@@ -14,18 +15,19 @@ impl<Idx: PartialEq> CompressedTreePath<Idx> {
     }
 }
 
+#[cfg(test)]
+impl<Idx: PrimInt> CompressedTreePath<Idx> {
+    pub(crate) fn shared_ancestors(&self, other: &Self) -> SharedPath<Vec<Idx>> {
+        shared_ancestors(self.iter(), other.iter())
+    }
+}
+
 impl<Idx: PartialEq> PartialEq for CompressedTreePath<Idx> {
     fn eq(&self, other: &Self) -> bool {
         self.bits == other.bits
     }
 }
 impl<Idx: Eq> Eq for CompressedTreePath<Idx> {}
-
-impl<Idx: PrimInt> CompressedTreePath<Idx> {
-    pub(crate) fn shared_ancestors(&self, other: &Self) -> SharedPath<Vec<Idx>> {
-        shared_ancestors(self.iter(), other.iter())
-    }
-}
 
 impl<Idx: PrimInt> Debug for CompressedTreePath<Idx> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

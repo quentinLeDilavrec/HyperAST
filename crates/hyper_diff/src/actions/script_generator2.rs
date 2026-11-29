@@ -704,7 +704,6 @@ where
     // }
 
     pub fn del(&mut self) {
-        let root = *self.mid_root.first().unwrap();
         struct Ele<IdD, Idx, W> {
             // id in arena
             id: IdD,
@@ -728,94 +727,111 @@ where
                 self
             }
         }
-        let mut parent: Vec<Ele<IdD, usize, _>> = vec![Ele::new(root)];
-        loop {
-            let next;
-            let waiting;
+        // Inserted roots (e.g. when the roots are not mapped) hold moved subtrees too,
+        // the paths of the deletions only depend on the position of the root, which is stable.
+        for root in self.mid_root.clone() {
+            let mut parent: Vec<Ele<IdD, usize, _>> = vec![Ele::new(root)];
             loop {
-                let Some(ele) = parent.pop() else {
-                    next = None;
-                    waiting = vec![];
-                    break;
-                };
-                let id = ele.id.to_usize().unwrap();
-                let curr: &MidNode<HAST::IdN, IdD> = &self.mid_arena[id];
-                let Some(cs) = &curr.children else {
-                    next = Some(ele.id);
-                    waiting = ele.w;
-                    if curr.action.is_some() {
-                        // dbg!(curr.action);
+                let next;
+                let waiting;
+                loop {
+                    let Some(ele) = parent.pop() else {
+                        next = None;
+                        waiting = vec![];
+                        break;
+                    };
+                    let id = ele.id.to_usize().unwrap();
+                    let curr: &MidNode<HAST::IdN, IdD> = &self.mid_arena[id];
+                    let Some(cs) = &curr.children else {
+                        next = Some(ele.id);
+                        waiting = ele.w;
+                        if curr.action.is_some() {
+                            // dbg!(curr.action);
+                        }
+                        break;
+                    };
+                    if cs.len() == ele.idx {
+                        next = Some(ele.id);
+                        waiting = ele.w;
+                        break;
                     }
-                    break;
-                };
-                if cs.len() == ele.idx {
-                    next = Some(ele.id);
-                    waiting = ele.w;
-                    break;
+                    let child = cs[ele.idx];
+                    parent.push(ele.inc());
+                    parent.push(Ele::new(child));
                 }
-                let child = cs[ele.idx];
-                parent.push(ele.inc());
-                parent.push(Ele::new(child));
-            }
-            let Some(w) = next else {
-                break;
-            };
-            if self.dirty[w.to_usize().unwrap()] {
-                // dbg!(w);
-            }
-            if !self.cpy_mappings.is_src(&w) {
-                //todo mutate mid arena ?
-                let ori = self.orig_src(w);
-                let mid = self.path(w);
-                // dbg!(&mid);
-                let path = ApplicablePath { ori, mid };
-                let _w: &mut MidNode<HAST::IdN, IdD> = &mut self.mid_arena[w.to_usize().unwrap()];
-                let v = _w.parent;
-                let _v: &mut MidNode<HAST::IdN, IdD> = &mut self.mid_arena[v.to_usize().unwrap()];
-                if v != w {
-                    let cs = _v.children.as_mut().unwrap();
-                    let idx = cs.iter().position(|x| x == &w).unwrap();
-                    cs.remove(idx);
-                    let i = parent.len() - 1;
-                    parent[i].idx -= 1;
-                } // TODO how to materialize nothing ?
-                _v.action = Some(self.actions.len());
-                // TODO self.apply_action(&action, &w);
-                let action = SimpleAction {
-                    path,
-                    action: Act::Delete {},
+                let Some(w) = next else {
+                    break;
                 };
-                if SUBTREE_DEL {
-                    if self.dirty[w.to_usize().unwrap()] {
-                        // non uniform del.
-                        // dbg!(waiting.len());
-                        self.actions.extend(waiting);
-                        log::trace!("{:?}", action);
-                        self.actions.push(action);
-                        // transitively
-                        self.dirty.set(v.to_usize().unwrap(), true);
-                    } else if let Some(i) = parent.len().checked_sub(1) {
-                        // dbg!(waiting.len());
-                        // uniform, so wait in parent
-                        parent[i].w.push(action);
+                if self.dirty[w.to_usize().unwrap()] {
+                    // dbg!(w);
+                }
+                if !self.cpy_mappings.is_src(&w) {
+                    //todo mutate mid arena ?
+                    let ori = self.orig_src(w);
+                    let mid = self.path(w);
+                    // dbg!(&mid);
+                    let path = ApplicablePath { ori, mid };
+                    let _w: &mut MidNode<HAST::IdN, IdD> =
+                        &mut self.mid_arena[w.to_usize().unwrap()];
+                    let v = _w.parent;
+                    let _v: &mut MidNode<HAST::IdN, IdD> =
+                        &mut self.mid_arena[v.to_usize().unwrap()];
+                    if v != w {
+                        let cs = _v.children.as_mut().unwrap();
+                        let idx = cs.iter().position(|x| x == &w).unwrap();
+                        cs.remove(idx);
+                        let i = parent.len() - 1;
+                        parent[i].idx -= 1;
+                    } // TODO how to materialize nothing ?
+                    _v.action = Some(self.actions.len());
+                    // TODO self.apply_action(&action, &w);
+                    let action = SimpleAction {
+                        path,
+                        action: Act::Delete {},
+                    };
+                    if SUBTREE_DEL {
+                        if self.dirty[w.to_usize().unwrap()] {
+                            // non uniform del.
+                            // dbg!(waiting.len());
+                            // Deletions of whole subtrees are deferred in the list of their parent, but the paths
+                            // of the following deletions (and of the deferred ones) take them into account
+                            // (they are computed in the tree where the previous deletions are applied).
+                            // So the deferred ones of the ancestors have to be emitted first, outermost first.
+                            for e in parent.iter_mut() {
+                                self.actions.extend(std::mem::take(&mut e.w));
+                            }
+                            self.actions.extend(waiting);
+                            log::trace!("{:?}", action);
+                            self.actions.push(action);
+                            // transitively
+                            self.dirty.set(v.to_usize().unwrap(), true);
+                        } else if let Some(i) = parent.len().checked_sub(1) {
+                            // dbg!(waiting.len());
+                            // uniform, so wait in parent
+                            parent[i].w.push(action);
+                        } else {
+                            // dbg!(waiting.len());
+                            log::trace!("{:?}", action);
+                            self.actions.push(action);
+                        }
                     } else {
-                        // dbg!(waiting.len());
                         log::trace!("{:?}", action);
                         self.actions.push(action);
                     }
                 } else {
-                    log::trace!("{:?}", action);
-                    self.actions.push(action);
-                }
-            } else {
-                if SUBTREE_DEL {
-                    self.actions.extend(waiting);
-                }
-                // not modified
-                // all parents were not modified
-                // maybe do the resources sharing now
-                if COMPRESSION {
-                    todo!()
+                    if SUBTREE_DEL {
+                        // same as above, the deferred deletions of ancestors come first
+                        for e in parent.iter_mut() {
+                            self.actions.extend(std::mem::take(&mut e.w));
+                        }
+                        self.actions.extend(waiting);
+                    }
+                    // not modified
+                    // all parents were not modified
+                    // maybe do the resources sharing now
+                    if COMPRESSION {
+                        todo!()
+                    }
                 }
             }
         }

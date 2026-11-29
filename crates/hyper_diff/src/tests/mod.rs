@@ -17,6 +17,7 @@ pub(crate) use tree;
 pub mod action_generator2_simple_tests;
 pub mod action_generator2_tests;
 pub mod action_generator_tests;
+pub mod apply_actions_tests;
 pub mod examples;
 pub mod hungarian_tests;
 pub mod lazy_decompression_tests;

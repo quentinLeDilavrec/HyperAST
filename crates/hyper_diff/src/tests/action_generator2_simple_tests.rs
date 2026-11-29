@@ -12,9 +12,7 @@ use crate::matchers::Decompressible;
 use crate::tree::tree_path::CompressedTreePath;
 
 use crate::tests::action_generator2_tests::Fmt;
-use crate::tests::action_generator2_tests::{
-    APPLY_IMPLEMENTED, make_delete, make_insert, make_move, make_update,
-};
+use crate::tests::action_generator2_tests::{make_delete, make_insert, make_move, make_update};
 use crate::tests::simple_examples::example_delete_action;
 use crate::tests::simple_examples::example_move_action;
 use crate::tests::simple_examples::example_rename_action;
@@ -173,20 +171,18 @@ fn test_delete_actions_1() {
 
     assert_eq!(1, actions.len());
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
-        let label_store = stores.label_store;
-        let mut root = vec![s_src];
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = *root.last().unwrap();
+    let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut root = vec![s_src];
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = *root.last().unwrap();
 
-        println!(
-            "then tree:\n{:?}",
-            DisplayTree::new(&label_store, &node_store, then)
-        );
+    println!(
+        "then tree:\n{:?}",
+        DisplayTree::new(&label_store, &node_store, then)
+    );
 
-        assert_eq!(then, s_dst);
-    }
+    assert_eq!(then, s_dst);
 }
 
 #[test]
@@ -258,20 +254,18 @@ fn test_insert_actions_1() {
 
     assert_eq!(1, actions.len());
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
-        let label_store = stores.label_store;
-        let mut root = vec![s_src];
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = *root.last().unwrap();
+    let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut root = vec![s_src];
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = *root.last().unwrap();
 
-        println!(
-            "then tree:\n{:?}",
-            DisplayTree::new(&label_store, &node_store, then)
-        );
+    println!(
+        "then tree:\n{:?}",
+        DisplayTree::new(&label_store, &node_store, then)
+    );
 
-        assert_eq!(then, s_dst);
-    }
+    assert_eq!(then, s_dst);
 }
 
 #[test]
@@ -347,20 +341,18 @@ fn test_rename_actions_1() {
 
     assert_eq!(1, actions.len());
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
-        let label_store = stores.label_store;
-        let mut root = vec![s_src];
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = *root.last().unwrap();
+    let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut root = vec![s_src];
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = *root.last().unwrap();
 
-        println!(
-            "then tree:\n{:?}",
-            DisplayTree::new(&label_store, &node_store, then)
-        );
+    println!(
+        "then tree:\n{:?}",
+        DisplayTree::new(&label_store, &node_store, then)
+    );
 
-        assert_eq!(then, s_dst);
-    }
+    assert_eq!(then, s_dst);
 }
 
 #[test]
@@ -430,20 +422,18 @@ fn test_move_actions_1() {
 
     assert_eq!(1, actions.len());
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
-        let label_store = stores.label_store;
-        let mut root = vec![s_src];
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = *root.last().unwrap();
+    let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut root = vec![s_src];
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = *root.last().unwrap();
 
-        println!(
-            "then tree:\n{:?}",
-            DisplayTree::new(&label_store, &node_store, then)
-        );
+    println!(
+        "then tree:\n{:?}",
+        DisplayTree::new(&label_store, &node_store, then)
+    );
 
-        assert_eq!(then, s_dst);
-    }
+    assert_eq!(then, s_dst);
 }
 
 #[test]
@@ -511,20 +501,18 @@ fn test_subdelete_actions_1() {
 
     assert_eq!(1, actions.len());
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
-        let label_store = stores.label_store;
-        let mut root = vec![s_src];
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = *root.last().unwrap();
+    let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut root = vec![s_src];
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = *root.last().unwrap();
 
-        println!(
-            "then tree:\n{:?}",
-            DisplayTree::new(&label_store, &node_store, then)
-        );
+    println!(
+        "then tree:\n{:?}",
+        DisplayTree::new(&label_store, &node_store, then)
+    );
 
-        assert_eq!(then, s_dst);
-    }
+    assert_eq!(then, s_dst);
 }
 
 #[test]
@@ -599,18 +587,16 @@ fn test_subdelete_actions_2() {
 
     assert_eq!(2, actions.len());
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
-        let label_store = stores.label_store;
-        let mut root = vec![s_src];
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = *root.last().unwrap();
+    let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut root = vec![s_src];
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = *root.last().unwrap();
 
-        println!(
-            "then tree:\n{:?}",
-            DisplayTree::new(&label_store, &node_store, then)
-        );
+    println!(
+        "then tree:\n{:?}",
+        DisplayTree::new(&label_store, &node_store, then)
+    );
 
-        assert_eq!(then, s_dst);
-    }
+    assert_eq!(then, s_dst);
 }

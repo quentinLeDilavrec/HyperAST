@@ -20,10 +20,6 @@ use crate::tree::tree_path::{CompressedTreePath, TreePath};
 type IdD = u16;
 type IdN = u16;
 
-/// `apply_action` is currently `todo!()` (its body is commented out in `action_vec.rs`).
-/// Until it is implemented, tests only check the generated actions and skip applying them.
-pub(crate) const APPLY_IMPLEMENTED: bool = false;
-
 type Mpr<'a, HAST> = SimpleBfsMapper<
     'a,
     IdD,
@@ -166,20 +162,18 @@ fn test_with_action_example() {
         actions
     };
 
-    if APPLY_IMPLEMENTED {
-        let mut node_store = stores.node_store;
+    let mut node_store = stores.node_store;
 
-        let mut root = vec![src];
-        {
-            let node = node_store.resolve(&root[0]);
-            let t = node.get_type();
-            let l = node.try_get_label().cloned();
-            node_store.build_then_insert(root[0], t, l, vec![]);
-        }
-        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-        let then = root; //ActionsVec::apply_actions(actions.iter(), *src, &mut node_store);
-        assert_eq!(*then.last().unwrap(), dst);
+    let mut root = vec![src];
+    {
+        let node = node_store.resolve(&root[0]);
+        let t = node.get_type();
+        let l = node.try_get_label().cloned();
+        node_store.build_then_insert(root[0], t, l, vec![]);
     }
+    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+    let then = root; //ActionsVec::apply_actions(actions.iter(), *src, &mut node_store);
+    assert_eq!(*then.last().unwrap(), dst);
 }
 // use aaa::*;
 // mod aaa {
@@ -575,21 +569,19 @@ fn test_with_action_example2() {
         actions
     };
 
-    if APPLY_IMPLEMENTED {
-        let label_store = stores.label_store;
-        let mut node_store = stores.node_store;
+    let label_store = stores.label_store;
+    let mut node_store = stores.node_store;
 
-        let mut root = vec![src];
-        for a in actions.iter() {
-            log::debug!(
-                "mid tree:\n{:?}",
-                DisplayTree::new(&label_store, &node_store, *root.last().unwrap())
-            );
-            apply_action::<_, NS<Tree>, _>(a, &mut root, &mut node_store);
-        }
-        let then = root; //ActionsVec::apply_actions(actions.iter(), *src, &mut node_store);
-        assert_eq!(*then.last().unwrap(), dst);
+    let mut root = vec![src];
+    for a in actions.iter() {
+        log::debug!(
+            "mid tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, *root.last().unwrap())
+        );
+        apply_action::<_, NS<Tree>, _>(a, &mut root, &mut node_store);
     }
+    let then = root;
+    assert_eq!(*then.last().unwrap(), dst);
 }
 
 pub(crate) fn make_move<T: Stored + Labeled + WithChildren, P>(
@@ -814,21 +806,10 @@ fn test_with_zs_custom_example() {
         actions
     };
 
-    if APPLY_IMPLEMENTED {
-        let mut stores = stores;
+    let mut stores = stores;
 
-        let mut root = vec![src];
-        for a in actions.iter() {
-            log::debug!(
-                "mid tree:\n{:?}",
-                DisplayTree::new(
-                    &stores.label_store,
-                    &stores.node_store,
-                    *root.last().unwrap()
-                )
-            );
-            apply_action::<_, NS<Tree>, _>(a, &mut root, &mut stores.node_store);
-        }
+    let mut root = vec![src];
+    for a in actions.iter() {
         log::debug!(
             "mid tree:\n{:?}",
             DisplayTree::new(
@@ -837,8 +818,17 @@ fn test_with_zs_custom_example() {
                 *root.last().unwrap()
             )
         );
-        log::debug!("{:?}", root);
-        let then = *root.last().unwrap(); //ActionsVec::apply_actions(actions.iter(), *src, &mut node_store);
-        assert_eq!(then, dst);
+        apply_action::<_, NS<Tree>, _>(a, &mut root, &mut stores.node_store);
     }
+    log::debug!(
+        "mid tree:\n{:?}",
+        DisplayTree::new(
+            &stores.label_store,
+            &stores.node_store,
+            *root.last().unwrap()
+        )
+    );
+    log::debug!("{:?}", root);
+    let then = *root.last().unwrap();
+    assert_eq!(then, dst);
 }

@@ -538,6 +538,12 @@ where
                         ori: self.orig_src(w),
                         mid: self.path(w),
                     };
+                    // initial position of `w`, to be used by the update emitted before the move
+                    // (`self.path(w)` is not valid anymore once `w` is removed from its parent)
+                    let before = ApplicablePath {
+                        ori: self.orig_src(w),
+                        mid: self.path(w),
+                    };
                     if let Some(z) = z {
                         assert!({
                             self.path(z);
@@ -611,10 +617,7 @@ where
                             path,
                             action: Act::Update {
                                 new: x_l.unwrap(),
-                                before: ApplicablePath {
-                                    ori: self.orig_src(w),
-                                    mid: self.path(w),
-                                },
+                                before,
                             },
                         };
                         // dbg!(&action);
@@ -859,18 +862,18 @@ where
             for b in &s2 {
                 if self.ori_mappings.unwrap().has(a, b) && !lcs.contains(&(*a, *b)) {
                     let k = self.find_pos(b, x);
+                    let from = ApplicablePath {
+                        ori: self.orig_src(*a),
+                        mid: self.path(*a),
+                    };
                     let path = ApplicablePath {
                         ori: self.orig_src(*w).extend(&[k]),
-                        mid: self.path(*w),
+                        // the destination is where `a` is inserted in `w` below, once removed
+                        mid: self.path(*w).extend(&[k]),
                     };
                     let action = SimpleAction {
                         path,
-                        action: Act::Move {
-                            from: ApplicablePath {
-                                ori: self.orig_src(*a),
-                                mid: self.path(*a),
-                            },
-                        },
+                        action: Act::Move { from },
                     };
                     // let action = SimpleAction::Move {
                     //     sub: self.ori_to_copy(*a),

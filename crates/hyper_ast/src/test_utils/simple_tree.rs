@@ -238,15 +238,23 @@ impl types::NodeStoreExt<Tree> for NS<Tree> {
         &mut self,
         _i: <Tree as types::Stored>::TreeId,
         t: <Tree as types::Typed>::Type,
-        _l: Option<<Tree as types::Labeled>::Label>,
+        l: Option<<Tree as types::Labeled>::Label>,
         cs: Vec<<Tree as Stored>::TreeId>,
     ) -> <Tree as Stored>::TreeId {
+        // same derivation as in `store_aux`, such that equal trees are the same node
+        let mut size = 1;
+        let mut height = 0;
+        for c in &cs {
+            let c = &self.v[*c as usize];
+            size += c.size;
+            height = height.max(c.height);
+        }
         let node = Tree {
             t,
-            label: 0,
+            label: l.unwrap_or(0),
             children: cs,
-            size: 0,
-            height: 0,
+            size,
+            height: height + 1,
             bytes: 0,
         };
         self.get_or_insert(node)

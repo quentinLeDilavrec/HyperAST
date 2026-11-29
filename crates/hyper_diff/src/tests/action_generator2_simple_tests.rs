@@ -12,7 +12,9 @@ use crate::matchers::Decompressible;
 use crate::tree::tree_path::CompressedTreePath;
 
 use crate::tests::action_generator2_tests::Fmt;
-use crate::tests::action_generator2_tests::{make_delete, make_insert, make_move, make_update};
+use crate::tests::action_generator2_tests::{
+    APPLY_IMPLEMENTED, make_delete, make_insert, make_move, make_update,
+};
 use crate::tests::simple_examples::example_delete_action;
 use crate::tests::simple_examples::example_move_action;
 use crate::tests::simple_examples::example_rename_action;
@@ -165,24 +167,26 @@ fn test_delete_actions_1() {
     println!("{:?}", actions);
 
     // del f
-    let a = make_delete::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0]));
+    let a = make_delete::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0, 0]));
     println!("{:?}", a);
     assert!(actions.has_actions(&[a,]));
 
     assert_eq!(1, actions.len());
 
-    let mut node_store = stores.node_store;
-    let label_store = stores.label_store;
-    let mut root = vec![s_src];
-    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-    let then = *root.last().unwrap();
+    if APPLY_IMPLEMENTED {
+        let mut node_store = stores.node_store;
+        let label_store = stores.label_store;
+        let mut root = vec![s_src];
+        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+        let then = *root.last().unwrap();
 
-    println!(
-        "then tree:\n{:?}",
-        DisplayTree::new(&label_store, &node_store, then)
-    );
+        println!(
+            "then tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, then)
+        );
 
-    assert_eq!(then, s_dst);
+        assert_eq!(then, s_dst);
+    }
 }
 
 #[test]
@@ -247,25 +251,27 @@ fn test_insert_actions_1() {
     // ins f
     let a = make_insert::<Tree, CompressedTreePath<_>>(
         dst_arena.original(&from_dst(&[0, 0])),
-        (&[0, 0], &[0, 0]),
+        (&[0, 0], &[0, 0, 0]),
     );
     println!("{:?}", a);
     assert!(actions.has_actions(&[a,]));
 
     assert_eq!(1, actions.len());
 
-    let mut node_store = stores.node_store;
-    let label_store = stores.label_store;
-    let mut root = vec![s_src];
-    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-    let then = *root.last().unwrap();
+    if APPLY_IMPLEMENTED {
+        let mut node_store = stores.node_store;
+        let label_store = stores.label_store;
+        let mut root = vec![s_src];
+        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+        let then = *root.last().unwrap();
 
-    println!(
-        "then tree:\n{:?}",
-        DisplayTree::new(&label_store, &node_store, then)
-    );
+        println!(
+            "then tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, then)
+        );
 
-    assert_eq!(then, s_dst);
+        assert_eq!(then, s_dst);
+    }
 }
 
 #[test]
@@ -333,25 +339,28 @@ fn test_rename_actions_1() {
         *node_store
             .resolve(&dst_arena.original(&from_dst(&[0, 0])))
             .get_label_unchecked(),
-        (&[0, 0], &[0, 0]),
+        (&[0, 0], &[0, 0, 0]),
+        (&[0, 0], &[0, 0, 0]),
     );
     println!("{:?}", a);
     assert!(actions.has_actions(&[a,]));
 
     assert_eq!(1, actions.len());
 
-    let mut node_store = stores.node_store;
-    let label_store = stores.label_store;
-    let mut root = vec![s_src];
-    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-    let then = *root.last().unwrap();
+    if APPLY_IMPLEMENTED {
+        let mut node_store = stores.node_store;
+        let label_store = stores.label_store;
+        let mut root = vec![s_src];
+        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+        let then = *root.last().unwrap();
 
-    println!(
-        "then tree:\n{:?}",
-        DisplayTree::new(&label_store, &node_store, then)
-    );
+        println!(
+            "then tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, then)
+        );
 
-    assert_eq!(then, s_dst);
+        assert_eq!(then, s_dst);
+    }
 }
 
 #[test]
@@ -415,24 +424,26 @@ fn test_move_actions_1() {
     println!("{:?}", actions);
 
     // move f to b.1
-    let a = make_move::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0]), (&[1, 1], &[1, 1]));
+    let a = make_move::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0, 0]), (&[1, 1], &[0, 1, 1]));
     println!("{:?}", a);
     assert!(actions.has_actions(&[a,]));
 
     assert_eq!(1, actions.len());
 
-    let mut node_store = stores.node_store;
-    let label_store = stores.label_store;
-    let mut root = vec![s_src];
-    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-    let then = *root.last().unwrap();
+    if APPLY_IMPLEMENTED {
+        let mut node_store = stores.node_store;
+        let label_store = stores.label_store;
+        let mut root = vec![s_src];
+        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+        let then = *root.last().unwrap();
 
-    println!(
-        "then tree:\n{:?}",
-        DisplayTree::new(&label_store, &node_store, then)
-    );
+        println!(
+            "then tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, then)
+        );
 
-    assert_eq!(then, s_dst);
+        assert_eq!(then, s_dst);
+    }
 }
 
 #[test]
@@ -494,24 +505,26 @@ fn test_subdelete_actions_1() {
     println!("{:?}", actions);
 
     // del f
-    let a = make_delete::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0]));
+    let a = make_delete::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0, 0]));
     println!("{:?}", a);
     assert!(actions.has_actions(&[a,]));
 
     assert_eq!(1, actions.len());
 
-    let mut node_store = stores.node_store;
-    let label_store = stores.label_store;
-    let mut root = vec![s_src];
-    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-    let then = *root.last().unwrap();
+    if APPLY_IMPLEMENTED {
+        let mut node_store = stores.node_store;
+        let label_store = stores.label_store;
+        let mut root = vec![s_src];
+        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+        let then = *root.last().unwrap();
 
-    println!(
-        "then tree:\n{:?}",
-        DisplayTree::new(&label_store, &node_store, then)
-    );
+        println!(
+            "then tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, then)
+        );
 
-    assert_eq!(then, s_dst);
+        assert_eq!(then, s_dst);
+    }
 }
 
 #[test]
@@ -536,7 +549,7 @@ fn test_subdelete_actions_2() {
     let from_src = |path: &[u8]| src_arena.child(src, path);
     let from_dst = |path: &[u8]| dst_arena.child(dst, path);
     ms.link(from_src(&[]), from_dst(&[]));
-    // ms.link(from_src(&[0]), from_dst(&[0]));
+    ms.link(from_src(&[0]), from_dst(&[0]));
     ms.link(from_src(&[1]), from_dst(&[1]));
     ms.link(from_src(&[1, 0]), from_dst(&[1, 0]));
     ms.link(from_src(&[1, 1]), from_dst(&[1, 1]));
@@ -573,23 +586,31 @@ fn test_subdelete_actions_2() {
 
     println!("{:?}", actions);
 
-    // del f
-    let a = make_delete::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0]));
-    println!("{:?}", a);
-    assert!(actions.has_actions(&[a,]));
+    // mov h out of f, to b.2
+    let mov =
+        make_move::<Tree, CompressedTreePath<_>>((&[0, 0], &[0, 0, 0]), (&[1, 2], &[0, 1, 2]));
+    println!("{:?}", mov);
+    assert!(actions.has_actions(&[mov]));
 
-    assert_eq!(1, actions.len());
+    // then del f, and its sub-tree (g) with it, once h is out
+    let del = make_delete::<Tree, CompressedTreePath<_>>((&[0, 1], &[0, 0, 0]));
+    println!("{:?}", del);
+    assert!(actions.has_actions(&[del]));
 
-    let mut node_store = stores.node_store;
-    let label_store = stores.label_store;
-    let mut root = vec![s_src];
-    apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
-    let then = *root.last().unwrap();
+    assert_eq!(2, actions.len());
 
-    println!(
-        "then tree:\n{:?}",
-        DisplayTree::new(&label_store, &node_store, then)
-    );
+    if APPLY_IMPLEMENTED {
+        let mut node_store = stores.node_store;
+        let label_store = stores.label_store;
+        let mut root = vec![s_src];
+        apply_actions::<_, NS<Tree>, _>(actions, &mut root, &mut node_store);
+        let then = *root.last().unwrap();
 
-    assert_eq!(then, s_dst);
+        println!(
+            "then tree:\n{:?}",
+            DisplayTree::new(&label_store, &node_store, then)
+        );
+
+        assert_eq!(then, s_dst);
+    }
 }

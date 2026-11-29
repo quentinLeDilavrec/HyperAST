@@ -250,6 +250,7 @@ fn test_with_action_example() {
 }
 
 #[test]
+#[ignore = "not ported from the GumTree Java test-suite yet (todo!())"]
 fn test_with_unmapped_root() {
     todo!()
     // ITree src = new Tree(TypeSet.type("foo"), "");
@@ -261,6 +262,7 @@ fn test_with_unmapped_root() {
 }
 
 #[test]
+#[ignore = "not ported from the GumTree Java test-suite yet (todo!())"]
 fn test_with_action_example_no_move() {
     todo!()
     // Pair<TreeContext, TreeContext> trees = TreeLoader.getActionPair();

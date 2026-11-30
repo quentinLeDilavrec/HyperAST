@@ -5,7 +5,7 @@ use hyperast::types::{HyperAST, LendT};
 use hyperast::types::{WithHashs, WithStats};
 
 use super::{BFS, CDS, DS, DiffRes, DiffResult, tr};
-use crate::actions::script_generator3::ScriptGenerator;
+use crate::actions::script_generator2::ScriptGenerator;
 use crate::mappings::{DefaultMultiMappingStore, MappingStore, VecStore};
 use crate::matchers::Mapper;
 use crate::matchers::heuristic::gt::lazy_greedy_subtree_matcher::LazyGreedySubtreeMatcher;

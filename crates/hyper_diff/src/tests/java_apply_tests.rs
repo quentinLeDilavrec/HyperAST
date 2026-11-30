@@ -140,6 +140,19 @@ macro_rules! cases {
                 }
             )*
         }
+        mod gumtree_stable_hybrid_lazy {
+            use super::*;
+            $(
+                #[test]
+                fn $name() {
+                    diff_then_apply!(
+                        crate::algorithms::gumtree_stable_hybrid_lazy::diff,
+                        $src,
+                        $dst
+                    );
+                }
+            )*
+        }
     };
 }
 

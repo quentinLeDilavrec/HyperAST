@@ -12,10 +12,10 @@ use crate::decompressed_tree_store::bfs_wrapper::SimpleBfsMapper;
 use crate::decompressed_tree_store::{CompletePostOrder, ShallowDecompressedTreeStore};
 use crate::mappings::{DefaultMappingStore, MappingStore};
 use crate::matchers::Decompressible;
-use crate::tests::action_generator2_tests::{
+use crate::tests::examples::{example_action, example_action2};
+use crate::tests::script_generator_paths_tests::{
     make_delete, make_insert, make_move, make_move_update, make_update,
 };
-use crate::tests::examples::{example_action, example_action2};
 use crate::tests::tree;
 use crate::tree::tree_path::CompressedTreePath;
 

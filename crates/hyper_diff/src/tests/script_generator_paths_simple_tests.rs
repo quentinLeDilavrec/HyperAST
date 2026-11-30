@@ -11,8 +11,10 @@ use crate::mappings::{DefaultMappingStore, MappingStore};
 use crate::matchers::Decompressible;
 use crate::tree::tree_path::CompressedTreePath;
 
-use crate::tests::action_generator2_tests::Fmt;
-use crate::tests::action_generator2_tests::{make_delete, make_insert, make_move, make_update};
+use crate::tests::script_generator_paths_tests::Fmt;
+use crate::tests::script_generator_paths_tests::{
+    make_delete, make_insert, make_move, make_update,
+};
 use crate::tests::simple_examples::example_delete_action;
 use crate::tests::simple_examples::example_move_action;
 use crate::tests::simple_examples::example_rename_action;

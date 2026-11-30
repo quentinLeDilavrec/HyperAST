@@ -657,6 +657,11 @@ impl<A> ActionsVec<A> {
     pub(crate) fn new() -> Self {
         Self(Default::default())
     }
+
+    #[cfg(test)]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &A> {
+        self.0.iter()
+    }
 }
 
 impl<IdD: Eq> InOrderNodes<IdD> {

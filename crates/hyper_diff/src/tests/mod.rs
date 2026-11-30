@@ -14,9 +14,6 @@ macro_rules! tree {
 }
 pub(crate) use tree;
 
-pub mod action_generator2_simple_tests;
-pub mod action_generator2_tests;
-pub mod action_generator_tests;
 pub mod apply_actions_tests;
 pub mod examples;
 pub mod generator_property_tests;
@@ -24,6 +21,9 @@ pub mod hungarian_tests;
 pub mod java_apply_tests;
 pub mod lazy_decompression_tests;
 pub mod pair_tests;
+pub mod script_generator_paths_simple_tests;
+pub mod script_generator_paths_tests;
+pub mod shared_generator_tests;
 pub mod simple_examples;
 pub mod simple_matcher_examples;
 pub mod simple_matcher_test;

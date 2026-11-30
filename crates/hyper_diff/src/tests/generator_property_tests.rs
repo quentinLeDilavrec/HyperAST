@@ -41,12 +41,12 @@ const MAX_DEPTH: usize = 3;
 /// a node of a generated tree: its path from the root, and its type
 type Node = (Vec<u8>, u8);
 
-struct Case {
-    src: ST,
-    dst: ST,
-    src_code: String,
-    dst_code: String,
-    mappings: Vec<(Vec<u8>, Vec<u8>)>,
+pub(crate) struct Case {
+    pub(crate) src: ST,
+    pub(crate) dst: ST,
+    pub(crate) src_code: String,
+    pub(crate) dst_code: String,
+    pub(crate) mappings: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 /// Random tree, every node has a label (a mapped node whose label disappears is not supported).
@@ -94,7 +94,7 @@ fn random_tree(rng: &mut impl Rng) -> (ST, String, Vec<Node>) {
     (tree, code, nodes)
 }
 
-fn random_case(rng: &mut impl Rng, crossed_roots: bool) -> Case {
+pub(crate) fn random_case(rng: &mut impl Rng, crossed_roots: bool) -> Case {
     let (src, src_code, src_nodes) = random_tree(rng);
     let (dst, dst_code, mut dst_nodes) = random_tree(rng);
     // each node of dst is mapped to an unmapped node of src of the same type, with some probability

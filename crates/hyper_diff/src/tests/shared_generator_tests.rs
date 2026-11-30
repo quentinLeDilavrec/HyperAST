@@ -630,21 +630,19 @@ mod scenarios {
 }
 
 /// A scenario is run on each generator, and the generators are compared.
-///
-/// Some are known to fail on `script_generator`, with the reason after `=>`.
 macro_rules! shared_tests {
-    ($($name:ident $(=> $v1_bug:literal)?,)*) => {
+    ($($name:ident,)*) => {
         mod script_generator_paths {
             use super::*;
             $( #[test] fn $name() { check::<V2>(&scenarios::$name()) } )*
         }
         mod script_generator {
             use super::*;
-            $( $(#[ignore = $v1_bug])? #[test] fn $name() { check::<V1>(&scenarios::$name()) } )*
+            $( #[test] fn $name() { check::<V1>(&scenarios::$name()) } )*
         }
         mod agree {
             use super::*;
-            $( $(#[ignore = $v1_bug])? #[test] fn $name() { super::agree(&scenarios::$name()) } )*
+            $( #[test] fn $name() { super::agree(&scenarios::$name()) } )*
         }
     };
 }
@@ -661,12 +659,12 @@ shared_tests! {
     gumtree_example2,
     new_root_above,
     reorder,
-    reorder_back => "script_generator does not remove the node from its parent before computing its new position, the position is wrong",
+    reorder_back,
     move_and_rename,
-    root_mapped_to_inner_node => "script_generator replaces mid_root with the new root, the old root is never deleted",
+    root_mapped_to_inner_node,
     roots_mapped_across,
-    unmapped_roots => "script_generator replaces mid_root with the new root, the old root is never deleted",
-    nothing_mapped => "script_generator replaces mid_root with the new root, the old root is never deleted",
+    unmapped_roots,
+    nothing_mapped,
 }
 
 // # Random scenarios
@@ -724,14 +722,22 @@ mod random {
     }
 
     #[test]
-    #[ignore = "script_generator has bugs on the position of moves and on new roots, see the scenarios"]
     fn script_generator() {
         for_all(CASES, 0x5EED, false, check::<V1>);
     }
 
     #[test]
-    #[ignore = "script_generator has bugs on the position of moves and on new roots, see the scenarios"]
+    fn script_generator_roots_mapped_to_inner_nodes() {
+        for_all(CASES, 0x5EED, true, check::<V1>);
+    }
+
+    #[test]
     fn agree() {
         for_all(CASES, 0x5EED, false, super::agree);
+    }
+
+    #[test]
+    fn agree_roots_mapped_to_inner_nodes() {
+        for_all(CASES, 0x5EED, true, super::agree);
     }
 }

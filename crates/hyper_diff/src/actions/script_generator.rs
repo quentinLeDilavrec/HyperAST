@@ -131,7 +131,10 @@ pub struct ScriptGenerator<
     store: HAST,
     src_arena_dont_use: &'a SS,
     mid_arena: Vec<MidNode<HAST::IdN, IdD>>, //SuperTreeStore<HAST::IdN>,
-    mid_root: IdD,
+    /// The roots of the middle tree, the first one is the root of the source tree.
+    /// A new root is added when the root of the destination is not mapped to the root of the source,
+    /// the previous ones are kept, as nodes that are not mapped are still to be deleted.
+    mid_roots: Vec<IdD>,
     dst_arena: &'b SD,
     // ori_to_copy: DefaultMappingStore<IdD>,
     ori_mappings: Option<&'c DefaultMappingStore<IdD>>,
@@ -202,7 +205,7 @@ where
             store,
             src_arena_dont_use: src_arena,
             mid_arena: vec![],
-            mid_root: src_arena.root(),
+            mid_roots: vec![src_arena.root()],
             dst_arena,
             ori_mappings: None,
             cpy_mappings: Default::default(),
@@ -235,7 +238,8 @@ where
             });
         }
 
-        self.mid_arena[cast::<_, usize>(self.mid_root).unwrap()].parent = self.mid_root;
+        let root = self.mid_roots[0];
+        self.mid_arena[cast::<_, usize>(root).unwrap()].parent = root;
 
         self
     }
@@ -298,6 +302,8 @@ where
 
                 if w_l != x_l && z != v {
                     // rename + move
+                    // the position is the one among the siblings without `w`
+                    self.detach(w, v);
                     let k = if let Some(y) = y {
                         self.find_pos(&x, &y)
                     } else {
@@ -309,22 +315,6 @@ where
                         idx: k,
                         old: w_l.unwrap(),
                         new: x_l.unwrap(),
-                    };
-
-                    if let Some(v) = v {
-                        let idx = self.mid_arena[cast::<_, usize>(v).unwrap()]
-                            .children
-                            .as_ref()
-                            .unwrap()
-                            .iter()
-                            .position(|x| x == &w)
-                            .unwrap();
-
-                        self.mid_arena[cast::<_, usize>(v).unwrap()]
-                            .children
-                            .as_mut()
-                            .unwrap()
-                            .swap_remove(idx);
                     };
                     self.apply_move(&action, &z, &w, &x);
                     self.actions.push(action);
@@ -340,6 +330,8 @@ where
                     self.actions.push(action);
                 } else if z != v {
                     // move
+                    // the position is the one among the siblings without `w`
+                    self.detach(w, v);
                     let k = if let Some(y) = y {
                         self.find_pos(&x, &y)
                     } else {
@@ -349,22 +341,6 @@ where
                         sub: w,
                         parent: y,
                         idx: k,
-                    };
-
-                    if let Some(v) = v {
-                        let idx = self.mid_arena[cast::<_, usize>(v).unwrap()]
-                            .children
-                            .as_ref()
-                            .unwrap()
-                            .iter()
-                            .position(|x| x == &w)
-                            .unwrap();
-
-                        self.mid_arena[cast::<_, usize>(v).unwrap()]
-                            .children
-                            .as_mut()
-                            .unwrap()
-                            .swap_remove(idx);
                     };
                     self.apply_move(&action, &z, &w, &x);
                     self.actions.push(action);
@@ -385,20 +361,38 @@ where
         }
     }
 
+    /// Remove `w` from the children of its parent `v` in the middle tree, the order of its siblings is kept.
+    fn detach(&mut self, w: IdD, v: Option<IdD>) {
+        let Some(v) = v else {
+            return;
+        };
+        let cs = self.mid_arena[cast::<_, usize>(v).unwrap()]
+            .children
+            .as_mut()
+            .unwrap();
+        let idx = cs.iter().position(|x| x == &w).unwrap();
+        cs.remove(idx);
+    }
+
     fn del(&mut self) {
-        for w in Self::iter_mid_in_post_order(self.mid_root, &self.mid_arena) {
-            if !self.cpy_mappings.is_src(&w) {
-                //todo mutate mid arena ?
-                let action = SimpleAction::Delete {
-                    tree: self.copy_to_orig(w),
-                };
-                self.actions.push(action)
-            } else {
-                // not modified
-                // all parents were not modified
-                // maybe do the resources sharing now
-                if COMPRESSION {
-                    todo!()
+        for root in self.mid_roots.clone() {
+            // A root that was moved under another node is reached from its new root.
+            if self.mid_arena[cast::<_, usize>(root).unwrap()].parent != root {
+                continue;
+            }
+            for w in Self::iter_mid_in_post_order(root, &self.mid_arena) {
+                if !self.cpy_mappings.is_src(&w) {
+                    let action = SimpleAction::Delete {
+                        tree: self.copy_to_orig(w),
+                    };
+                    self.actions.push(action)
+                } else {
+                    // not modified
+                    // all parents were not modified
+                    // maybe do the resources sharing now
+                    if COMPRESSION {
+                        todo!()
+                    }
                 }
             }
         }
@@ -444,6 +438,8 @@ where
         for a in &s1 {
             for b in &s2 {
                 if self.ori_mappings.unwrap().has(a, b) && !lcs.contains(&(*a, *b)) {
+                    // `a` is removed first, the position is the one among the siblings without it
+                    self.detach(*a, Some(*w));
                     let k = self.find_pos(b, x);
                     let action = SimpleAction::Move {
                         sub: self.ori_to_copy(*a),
@@ -569,7 +565,8 @@ where
         };
 
         if z.is_none() {
-            self.mid_root = *w;
+            // a new root, the previous ones are kept
+            self.mid_roots.push(*w);
         }
     }
 

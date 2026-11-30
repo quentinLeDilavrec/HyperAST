@@ -133,7 +133,7 @@ impl<L: Clone, Idx: PrimInt, I: Clone> ActionsTree<Action<L, Idx, I>> {
     ///
     /// Merging an action never changes the relative order of the actions already there.
     /// The structure of the forest does not depend on the order actions are merged in
-    /// (up to the order of siblings), except for actions on the same path (see [`Self::merge_node`]).
+    /// (up to the order of siblings), except for actions on the same path (see `merge_node`).
     pub fn merge_ori(&mut self, action: &Action<L, Idx, I>) {
         match &action.action {
             Act::Delete {} | Act::Update { .. } | Act::Insert { .. } => {

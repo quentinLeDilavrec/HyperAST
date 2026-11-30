@@ -296,9 +296,6 @@ impl<L: Debug, P: TreePath, I: Debug> ActionsVec<SimpleAction<L, P, I>> {
     pub(crate) fn push(&mut self, action: SimpleAction<L, P, I>) {
         self.0.push(action)
     }
-    pub(crate) fn get(&self, i: usize) -> Option<&SimpleAction<L, P, I>> {
-        self.0.get(i)
-    }
 
     pub(crate) fn new() -> Self {
         Self(Default::default())

@@ -1,6 +1,65 @@
-#![allow(unused)] // WIP
-//! inspired by the implementation in gumtree
-//! WIP
+//! Edit script generator, inspired by the implementation in gumtree (itself based on Chawathe et al.).
+//!
+//! It works on a *middle tree*: a mutable copy of the source tree on which each action is
+//! simulated right after being emitted. That is why the paths of an action are of two kinds:
+//! - `ori`: the path in the source tree for nodes that come from it, or in the destination tree
+//!   for the ones that are inserted or moved to their place (see [`Act`]).
+//! - `mid`: the path in the middle tree at the moment the action is applied,
+//!   i.e., the paths are relative to the result of all the previous actions.
+//!   The first element is the slot of a root of the middle tree (there can be more than one,
+//!   when the root of the destination is not the root of the source).
+//!
+//! In the algorithm, the letters designate:
+//! - `x`: a node of the destination, visited top-down, `y` its parent,
+//! - `w`: the node of the middle tree mapped to `x` (or inserted for it), `z` the one mapped to `y`,
+//! - `v`: the current parent of `w` in the middle tree, `k` the position of `x` in `z`.
+//!
+//! One step, when `x` is mapped to a node `w` that is not (yet) a child of `z`:
+//!
+//! ```text
+//!    destination             middle tree, before        middle tree, after
+//!
+//!        y                        z   (mapped to y)          z
+//!       /|\                      / \                        /|\
+//!      a x b                    a'  b'                     a' w b'     w is the k-th child of z
+//!        :
+//!        : mapped to w           v                          v
+//!        :                      /|\                        / \
+//!        :                     c w d                      c   d
+//!
+//!                         => Move { from: path of w, to: path of z + [k] }
+//! ```
+//!
+//! What is done for each `x`, and in which order (`x ~ w` means `x` is mapped to `w`):
+//!
+//! ```text
+//!  generate()
+//!   |
+//!   |-- ins_mov_upd      x in destination, breadth-first (so `z` is already in place)
+//!   |     |
+//!   |     |-- x is not mapped               insert_node    Insert
+//!   |     |-- x ~ w, v != z                 move_node      [Update] then Move
+//!   |     |-- x ~ w, v == z, labels differ  rename_node    Update
+//!   |     `-- then, for every x              align_children Move the children of w
+//!   |                                                       that are not in the LCS
+//!   |                                                       with the ones of x
+//!   |
+//!   `-- del              post-order on the middle tree
+//!                         Delete the nodes that are not mapped, a subtree that is entirely
+//!                         deleted is deleted once, from its top
+//! ```
+//!
+//! Each action is applied on the middle tree as soon as it is emitted:
+//!
+//! ```text
+//!  middle tree           roots (slots)         `mid` path of a node
+//!
+//!   [0]    [1]           mid_root = [r0, r1]   [slot, child offset, child offset, ...]
+//!    r0     r1
+//!   / \      \           r1 only exists if the root of the destination
+//!  .   .      .          is not mapped to r0 (new root, or an inner node that was moved out)
+//! ```
+//!
 
 use std::collections::HashSet;
 use std::fmt::{Debug, Display};
@@ -180,16 +239,17 @@ impl<L: Debug, P: Debug, I: Debug> super::action_tree::NodeSummary
     }
 }
 
-struct InOrderNodes<IdD: Hash + PartialEq + Eq>(Option<Vec<IdD>>, HashSet<IdD>);
+/// Nodes that are "in order", i.e., already at their final position among their siblings.
+struct InOrderNodes<IdD: Hash + PartialEq + Eq>(HashSet<IdD>);
 
-/// FEATURE: share parents
-static COMPRESSION: bool = false;
-static SUBTREE_DEL: bool = true;
-
+/// A node of the middle tree.
 struct MidNode<IdC, IdD> {
+    /// The node itself for a root.
     parent: IdD,
+    /// The node of the hyperAST this node currently stands for.
     compressed: IdC,
     children: Option<Vec<IdD>>,
+    /// Index of the last action applied on this node.
     action: Option<usize>,
 }
 
@@ -209,23 +269,22 @@ where
     HAST::Label: Debug,
     HAST::IdN: Debug,
     IdD: PrimInt + Debug + Hash + PartialEq + Eq,
-    // T: Stored + Labeled + WithChildren,
-    // SS: DecompressedWithParent<T, IdD>,
     M: MonoMappingStore<Src = IdD, Dst = IdD>,
 {
     pub store: HAST,
-    src_arena_dont_use: &'a1 SS,
-    cpy2ori: Vec<IdD>,
-    #[allow(unused)]
-    // TODO remove it after making sure it is not needed to construct an action_tree
-    ori2cpy: Vec<usize>,
-    mid_arena: Vec<MidNode<HAST::IdN, IdD>>, //SuperTreeStore<HAST::IdN>,
+    /// The source tree, it is not modified, ids of the middle tree start with the ones of this tree.
+    src_arena: &'a1 SS,
+    /// The middle tree: the nodes of the source tree, then the inserted ones.
+    mid_arena: Vec<MidNode<HAST::IdN, IdD>>,
+    /// The roots of the middle tree, a root keeps its slot even when it is not a root anymore.
     mid_root: Vec<IdD>,
     dst_arena: &'a2 SD,
-    // ori_to_copy: DefaultMappingStore<IdD>,
+    /// The mappings between the source and the destination.
     ori_mappings: Option<&'m M>,
+    /// The mappings between the middle tree and the destination,
+    /// i.e., the original ones, and the ones of inserted nodes.
     cpy_mappings: M,
-    // moved: bitvec::vec::BitVec,
+    /// Nodes of the middle tree with a descendant that is not deleted with it, or that was moved.
     dirty: bitvec::vec::BitVec,
     pub actions: ActionsVec<SimpleAction<HAST::Label, P, HAST::IdN>>,
 
@@ -236,8 +295,6 @@ where
 #[allow(type_alias_bounds)]
 type EditScriptResult<HAST: HyperAST, P: TreePath<Item = HAST::Idx>> =
     Result<ActionsVec<SimpleAction<HAST::Label, P, HAST::IdN>>, String>;
-
-static MERGE_SIM_ACTIONS: bool = false;
 
 // TODO split IdD in 2 to help typecheck ids
 impl<
@@ -298,9 +355,7 @@ where
     pub fn new(store: HAST, src_arena: &'a1 SS, dst_arena: &'a2 SD) -> Self {
         Self {
             store,
-            src_arena_dont_use: src_arena,
-            cpy2ori: vec![],
-            ori2cpy: vec![],
+            src_arena,
             mid_arena: vec![],
             mid_root: vec![],
             dst_arena,
@@ -308,9 +363,8 @@ where
             cpy_mappings: Default::default(),
             dirty: Default::default(),
             actions: ActionsVec::new(),
-            src_in_order: InOrderNodes(None, Default::default()),
-            dst_in_order: InOrderNodes(None, Default::default()),
-            // moved: bitvec::bitvec![],
+            src_in_order: InOrderNodes(Default::default()),
+            dst_in_order: InOrderNodes(Default::default()),
         }
     }
 }
@@ -337,37 +391,27 @@ where
     HAST::IdN: Debug,
     P: From<Vec<HAST::Idx>> + Debug,
 {
+    /// Initialize the middle tree with a copy of the source tree, and its mappings with the given ones.
     pub fn init_cpy(mut self, ms: &'m M) -> Self {
-        // copy mapping
-        // let now = Instant::now();
         self.ori_mappings = Some(ms);
         self.cpy_mappings = ms.clone();
-        // dbg!(&self.src_arena_dont_use);
-        // dbg!("aaaaaaaaaaaa");
-        // let len = self.src_arena_dont_use.len();
-        let root = self.src_arena_dont_use.root();
-        // self.moved.resize(len, false);
-        for x in self.src_arena_dont_use.iter_df_post::<true>() {
-            let children = self.src_arena_dont_use.children(&x);
+        let root = self.src_arena.root();
+        for x in self.src_arena.iter_df_post::<true>() {
+            let children = self.src_arena.children(&x);
             let children = if !children.is_empty() {
                 Some(children)
             } else {
                 None
             };
             self.mid_arena.push(MidNode {
-                parent: self.src_arena_dont_use.parent(&x).unwrap_or(root),
-                compressed: self.src_arena_dont_use.original(&x),
+                parent: self.src_arena.parent(&x).unwrap_or(root),
+                compressed: self.src_arena.original(&x),
                 children,
                 action: None,
             });
             self.dirty.push(false);
         }
-        // self.mid_arena[self.src_arena_dont_use.root().to_usize().unwrap()].parent =
-        // self.src_arena_dont_use.root();
         self.mid_root = vec![root];
-        // dbg!(&self.mid_arena);
-        // let t = now.elapsed().as_secs_f64();
-        // dbg!(t);
         self
     }
 }
@@ -416,261 +460,51 @@ where
         Self::new(store, src_arena, dst_arena).init_cpy(ms)
     }
 
+    /// Generate the actions: insertions, moves and updates (top-down in the destination),
+    /// then deletions (bottom-up in the middle tree).
     pub fn generate(mut self) -> Result<Self, String> {
-        // fake root ?
-        // fake root link ?
-        // let now = Instant::now();
         self.ins_mov_upd()?;
-        // let t = now.elapsed().as_secs_f64();
-        // dbg!(t);
-        // let now = Instant::now();
         self.del();
-        // let t = now.elapsed().as_secs_f64();
-        // dbg!(t);
         Ok(self)
     }
 
     fn ins_mov_upd(&mut self) -> Result<(), String> {
-        if COMPRESSION {
-            todo!()
-        }
-        self.auxilary_ins_mov_upd(&|_, _| ())
+        self.auxiliary_ins_mov_upd(&|_, _| ())
     }
 
-    pub fn auxilary_ins_mov_upd(
+    /// Insertions, moves and updates, in a top-down traversal of the destination.
+    ///
+    /// `f` is called on each node of the destination that is mapped,
+    /// with the node of the hyperAST the node of the middle tree stands for before the update,
+    /// and the node of the destination.
+    pub fn auxiliary_ins_mov_upd(
         &mut self,
         f: &impl Fn(&HAST::IdN, &HAST::IdN),
     ) -> Result<(), String> {
         for x in self.dst_arena.iter_bf() {
-            // log::trace!("{:?}", self.actions);
-            let w;
             let y = self.dst_arena.parent(&x);
             let z = y.map(|y| self.cpy_mappings.get_src_unchecked(&y));
-            if !self.cpy_mappings.is_dst(&x) {
-                // insertion
-                let k = y.map(|y| self.find_pos(&x, &y));
-                w = self.make_inserted_node(&x, &z);
-                let ori = self.path_dst(&self.dst_arena.root(), &x);
-                let mid = self.mid_dest(z, k.unwrap_or_else(num_traits::zero));
-                let path = ApplicablePath { ori, mid };
-                let action = SimpleAction {
-                    path,
-                    action: Act::Insert {
-                        sub: self.dst_arena.original(&x),
-                    },
-                };
-                if let Some(z) = z {
-                    let z: usize = cast(z).unwrap();
-                    if let Some(cs) = self.mid_arena[z].children.as_mut() {
-                        cs.insert(cast(k.unwrap()).unwrap(), w);
-                    } else {
-                        self.mid_arena[z].children = Some(vec![w])
-                    }
-                    if MERGE_SIM_ACTIONS {
-                        if let Some((
-                            p_act,
-                            Some(SimpleAction {
-                                action: Act::Insert { .. },
-                                ..
-                            }),
-                        )) = self.mid_arena[z].action.map(|x| (x, self.actions.get(x)))
-                        {
-                            self.mid_arena[w.to_usize().unwrap()].action = Some(p_act);
-                        } else {
-                            self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
-                            self.actions.push(action);
-                        }
-                    } else {
-                        self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
-                        self.actions.push(action);
-                    }
-                } else {
-                    self.mid_root.push(w);
-                    self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
-                    self.actions.push(action);
-                }
-                assert!({
-                    self.path(w);
-                    true
-                });
-                // assert_eq!(CompressedTreePath::from(vec![0,0,12]).iter().collect::<Vec<_>>(),vec![0,0,12]);
-                // assert_eq!(CompressedTreePath::from(vec![0,0,0,12]).iter().collect::<Vec<_>>(),vec![0,0,0,12]);
-                // assert_eq!(CompressedTreePath::from(vec![0,0,0,0,12]).iter().collect::<Vec<_>>(),vec![0,0,0,0,12]);
-                // assert_eq!(CompressedTreePath::from(vec![0,0,0,0,0,12]).iter().collect::<Vec<_>>(),vec![0,0,0,0,0,12]);
-                // assert_eq!(CompressedTreePath::from(vec![0,0,0,0,0,20]).iter().collect::<Vec<_>>(),vec![0,0,0,0,0,20]);
-                // assert_eq!(CompressedTreePath::from(vec![20,0,0,0,0,12]).iter().collect::<Vec<_>>(),vec![20,0,0,0,0,12]);
-                // assert_eq!(
-                //     self.access(&action.path.mid)
-                //         .unwrap_or_else(|_| panic!("wrong insertion path {:?}", &action.path.mid))
-                //         ,w
-                // );
+            let w = if !self.cpy_mappings.is_dst(&x) {
+                self.insert_node(x, y, z)
             } else {
-                // dbg!(&self.mid_arena);
-                w = self.cpy_mappings.get_src_unchecked(&x);
+                let w = self.cpy_mappings.get_src_unchecked(&x);
                 let v = {
                     let v = self.mid_arena[w.to_usize().unwrap()].parent;
                     if v == w { None } else { Some(v) }
                 };
-                let w_t;
-                let x_t;
-                let w_l = {
-                    let c = self.mid_arena[w.to_usize().unwrap()].compressed.clone();
-                    w_t = c.clone();
-                    self.store.resolve(&c).try_get_label().cloned()
-                };
-                let x_l = {
-                    let c = self.dst_arena.original(&x).clone();
-                    x_t = c.clone();
-                    self.store.resolve(&c).try_get_label().cloned()
-                };
+                let w_t = self.mid_arena[w.to_usize().unwrap()].compressed.clone();
+                let w_l = self.store.resolve(&w_t).try_get_label().cloned();
+                let x_t = self.dst_arena.original(&x);
+                let x_l = self.store.resolve(&x_t).try_get_label().cloned();
                 f(&w_t, &x_t);
 
                 if z != v {
-                    // move
-                    let from = ApplicablePath {
-                        ori: self.orig_src(w),
-                        mid: self.path(w),
-                    };
-                    // initial position of `w`, to be used by the update emitted before the move
-                    // (`self.path(w)` is not valid anymore once `w` is removed from its parent)
-                    let before = ApplicablePath {
-                        ori: self.orig_src(w),
-                        mid: self.path(w),
-                    };
-                    if let Some(z) = z {
-                        assert!({
-                            self.path(z);
-                            let mut z = z;
-                            loop {
-                                let p = self.mid_arena[z.to_usize().unwrap()].parent;
-                                if p == z {
-                                    break;
-                                } else {
-                                    if w == z {
-                                        return Err(format!(
-                                            "w is a child of z and v, thus w and z cannot be equal, but w={:?} z={:?} v={:?}",
-                                            w, z, v
-                                        ));
-                                    }
-                                    assert_ne!(w, z, "{v:?}");
-                                    z = p;
-                                }
-                            }
-                            true
-                        });
-                    }
-                    // remove moved node
-                    // TODO do not mutate existing node
-                    if let Some(v) = v {
-                        let _v: &mut MidNode<HAST::IdN, IdD> =
-                            &mut self.mid_arena[v.to_usize().unwrap()];
-                        let cs = _v.children.as_mut().unwrap();
-                        let idx = cs.iter().position(|x| x == &w).unwrap();
-                        cs.remove(idx);
-                        self.dirty.set(v.to_usize().unwrap(), true);
-                    }
-                    if let Some(z) = z {
-                        assert!({
-                            self.path(z);
-                            true
-                        });
-                    }
-
-                    let k = if let Some(y) = y {
-                        self.find_pos(&x, &y)
-                    } else {
-                        num_traits::zero()
-                    };
-                    let mid = self.mid_dest(z, k);
-                    let ori = self.path_dst(&self.dst_arena.root(), &x);
-
-                    let act = if w_l != x_l {
-                        // and also rename
-                        // Act::MovUpd {
-                        //     from,
-                        //     new: x_l.unwrap(),
-                        // }
-                        let mid = self.mid_dest(z, k);
-                        let ori = self.path_dst(&self.dst_arena.root(), &x);
-                        let path = ApplicablePath { ori, mid };
-                        let action = SimpleAction {
-                            path,
-                            action: Act::Update {
-                                new: x_l.unwrap(),
-                                before,
-                            },
-                        };
-                        // dbg!(&action);
-                        self.mid_arena[w.to_usize().unwrap()].compressed =
-                            self.dst_arena.original(&x);
-                        self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
-                        self.actions.push(action);
-                        Act::Move { from }
-                    } else {
-                        Act::Move { from }
-                    };
-                    {
-                        // TODO do not mutate existing node
-                        if let Some(z) = z {
-                            let z: usize = cast(z).unwrap();
-                            if let Some(cs) = self.mid_arena[z].children.as_mut() {
-                                cs.insert(cast(k).unwrap(), w)
-                            } else {
-                                self.mid_arena[z].children = Some(vec![w])
-                            };
-                            self.mid_arena[w.to_usize().unwrap()].parent = cast(z).unwrap();
-                        } else {
-                            // `x` is the root of the destination but `w` was not a root:
-                            // it becomes a new root of the middle tree (`mid_dest` gave its slot).
-                            // The old root, if any, stays in `mid_root` to keep the slots stable.
-                            self.mid_arena[w.to_usize().unwrap()].parent = w;
-                            self.mid_root.push(w);
-                        }
-                        self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
-                        assert!({
-                            self.path(w);
-                            true
-                        });
-                    };
-                    if let Act::MovUpd { .. } = act {
-                        self.mid_arena[w.to_usize().unwrap()].compressed =
-                            self.dst_arena.original(&x);
-                    }
-                    let path = ApplicablePath { ori, mid };
-                    let action = SimpleAction { path, action: act };
-                    self.actions.push(action);
+                    self.move_node(w, x, y, z, v, (w_l != x_l).then_some(x_l))?;
                 } else if w_l != x_l {
-                    // rename
-                    let mid = self.path(w);
-                    let before = ApplicablePath {
-                        ori: self.orig_src(w),
-                        mid,
-                    };
-                    let mid = self.path(w);
-                    let path = ApplicablePath {
-                        ori: self.path_dst(&self.dst_arena.root(), &x),
-                        mid,
-                    };
-                    let action = SimpleAction {
-                        path,
-                        action: Act::Update {
-                            new: x_l.unwrap(),
-                            before,
-                        },
-                    };
-                    self.mid_arena[w.to_usize().unwrap()].compressed = self.dst_arena.original(&x);
-                    self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
-                    self.actions.push(action);
-                } else {
-                    // not changed
-                    // and no changes to parents
-                    // potentially try to share/map parent in super ast
-                    if COMPRESSION {
-                        todo!()
-                    }
+                    self.rename_node(w, x, x_l);
                 }
-                self.md_for_middle(&x, &w);
-            }
+                w
+            };
 
             self.src_in_order.push(w);
             self.dst_in_order.push(x);
@@ -679,28 +513,177 @@ where
         Ok(())
     }
 
-    // for i in 0..self.mid_arena.len() {
-    //     let curr: &MidNode<HAST::IdN, IdD> = &self.mid_arena[i];
-    //     if !self.cpy_mappings.is_src(&curr.parent) {
-    //         let ty = self.store.resolve_type(&curr.compressed);
-    //         use hyperast::types::HyperType;
-    //     }
-    // }
+    /// `x` is not mapped: insert a new node in the middle tree for it, as a child of `z`.
+    fn insert_node(&mut self, x: IdD, y: Option<IdD>, z: Option<IdD>) -> IdD {
+        let k = y.map(|y| self.find_pos(&x, &y));
+        let w = self.make_inserted_node(&x, &z);
+        let ori = self.path_dst(&self.dst_arena.root(), &x);
+        let mid = self.mid_dest(z, k.unwrap_or_else(num_traits::zero));
+        let action = SimpleAction {
+            path: ApplicablePath { ori, mid },
+            action: Act::Insert {
+                sub: self.dst_arena.original(&x),
+            },
+        };
+        if let Some(z) = z {
+            let z = z.to_usize().unwrap();
+            let k = k.unwrap().to_usize().unwrap();
+            if let Some(cs) = self.mid_arena[z].children.as_mut() {
+                cs.insert(k, w);
+            } else {
+                self.mid_arena[z].children = Some(vec![w])
+            }
+        } else {
+            self.mid_root.push(w);
+        }
+        self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
+        self.actions.push(action);
+        self.debug_check_path(w);
+        w
+    }
 
+    /// `w` is mapped to `x` but is not at the right place, move it under `z` (`v` is its current parent).
+    ///
+    /// `renamed` holds the new label when it is also changed,
+    /// it is applied (by an update) before the move.
+    fn move_node(
+        &mut self,
+        w: IdD,
+        x: IdD,
+        y: Option<IdD>,
+        z: Option<IdD>,
+        v: Option<IdD>,
+        renamed: Option<Option<HAST::Label>>,
+    ) -> Result<(), String> {
+        let wi = w.to_usize().unwrap();
+        let from = ApplicablePath {
+            ori: self.orig_src(w),
+            mid: self.path(w),
+        };
+        // Initial position of `w`, used by the update emitted before the move,
+        // (`self.path(w)` is not valid anymore once `w` is removed from its parent).
+        let before = ApplicablePath {
+            ori: self.orig_src(w),
+            mid: self.path(w),
+        };
+        if let Some(z) = z {
+            // `w` cannot be moved under itself or one of its descendants.
+            let mut a = z;
+            loop {
+                if a == w {
+                    return Err(format!(
+                        "w cannot be moved under one of its descendants, but w={:?} z={:?} v={:?}",
+                        w, z, v
+                    ));
+                }
+                let p = self.mid_arena[a.to_usize().unwrap()].parent;
+                if p == a {
+                    break;
+                }
+                a = p;
+            }
+        }
+        // remove `w` from its parent
+        if let Some(v) = v {
+            let vi = v.to_usize().unwrap();
+            let cs = self.mid_arena[vi].children.as_mut().unwrap();
+            let idx = cs.iter().position(|x| x == &w).unwrap();
+            cs.remove(idx);
+            self.dirty.set(vi, true);
+        }
+        if let Some(z) = z {
+            self.debug_check_path(z);
+        }
+
+        let k = y.map_or_else(num_traits::zero, |y| self.find_pos(&x, &y));
+        let mid = self.mid_dest(z, k);
+        let ori = self.path_dst(&self.dst_arena.root(), &x);
+
+        if let Some(new) = renamed {
+            let path = ApplicablePath {
+                ori: self.path_dst(&self.dst_arena.root(), &x),
+                mid: self.mid_dest(z, k),
+            };
+            let action = SimpleAction {
+                path,
+                action: Act::Update {
+                    new: new.expect("the label of a node cannot be removed"),
+                    before,
+                },
+            };
+            self.mid_arena[wi].compressed = self.dst_arena.original(&x);
+            self.mid_arena[wi].action = Some(self.actions.len());
+            self.actions.push(action);
+        }
+
+        // insert `w` in its new parent
+        if let Some(z) = z {
+            let zi = z.to_usize().unwrap();
+            if let Some(cs) = self.mid_arena[zi].children.as_mut() {
+                cs.insert(k.to_usize().unwrap(), w)
+            } else {
+                self.mid_arena[zi].children = Some(vec![w])
+            };
+            self.mid_arena[wi].parent = z;
+        } else {
+            // `x` is the root of the destination but `w` was not a root:
+            // it becomes a new root of the middle tree (`mid_dest` gave its slot).
+            // The old root, if any, stays in `mid_root` to keep the slots stable.
+            self.mid_arena[wi].parent = w;
+            self.mid_root.push(w);
+        }
+        self.mid_arena[wi].action = Some(self.actions.len());
+        self.debug_check_path(w);
+        self.actions.push(SimpleAction {
+            path: ApplicablePath { ori, mid },
+            action: Act::Move { from },
+        });
+        Ok(())
+    }
+
+    /// `w` is mapped to `x` and at the right place, but its label changes.
+    fn rename_node(&mut self, w: IdD, x: IdD, new: Option<HAST::Label>) {
+        let wi = w.to_usize().unwrap();
+        let before = ApplicablePath {
+            ori: self.orig_src(w),
+            mid: self.path(w),
+        };
+        let path = ApplicablePath {
+            ori: self.path_dst(&self.dst_arena.root(), &x),
+            mid: self.path(w),
+        };
+        let action = SimpleAction {
+            path,
+            action: Act::Update {
+                new: new.expect("the label of a node cannot be removed"),
+                before,
+            },
+        };
+        self.mid_arena[wi].compressed = self.dst_arena.original(&x);
+        self.mid_arena[wi].action = Some(self.actions.len());
+        self.actions.push(action);
+    }
+
+    /// Deletions, of the nodes of the middle tree that are not mapped to a node of the destination.
+    ///
+    /// The middle tree is traversed bottom-up, and the path of a deletion is the one in the middle
+    /// tree where the previous deletions are applied.
+    /// Only the topmost deletion of a subtree that is entirely deleted is emitted (its parent deletes the rest),
+    /// it is deferred (see `Ele::w`) until it is known if some of the ancestors are also deleted.
     pub fn del(&mut self) {
+        /// Element of the stack of ancestors of the current node.
         struct Ele<IdD, Idx, W> {
-            // id in arena
+            /// id in the middle tree
             id: IdD,
-            // curent child offset
+            /// current child offset
             idx: Idx,
-            // true if not only deletes
+            /// Deferred deletions of its children (that have no moved or kept descendant).
             // TODO use a bitset to reduce mem.
             w: Vec<W>,
         }
         impl<IdD, Idx: num_traits::Zero, W> Ele<IdD, Idx, W> {
             fn new(id: IdD) -> Self {
                 let idx = num_traits::zero();
-                let _b = false;
                 let w = vec![];
                 Self { id, idx, w }
             }
@@ -721,6 +704,7 @@ where
             }
             let mut parent: Vec<Ele<IdD, usize, _>> = vec![Ele::new(root)];
             loop {
+                // next node in post-order
                 let next;
                 let waiting;
                 loop {
@@ -730,13 +714,9 @@ where
                         break;
                     };
                     let id = ele.id.to_usize().unwrap();
-                    let curr: &MidNode<HAST::IdN, IdD> = &self.mid_arena[id];
-                    let Some(cs) = &curr.children else {
+                    let Some(cs) = &self.mid_arena[id].children else {
                         next = Some(ele.id);
                         waiting = ele.w;
-                        if curr.action.is_some() {
-                            // dbg!(curr.action);
-                        }
                         break;
                     };
                     if cs.len() == ele.idx {
@@ -751,96 +731,68 @@ where
                 let Some(w) = next else {
                     break;
                 };
-                if self.dirty[w.to_usize().unwrap()] {
-                    // dbg!(w);
-                }
+                let wi = w.to_usize().unwrap();
                 if !self.cpy_mappings.is_src(&w) {
-                    //todo mutate mid arena ?
                     let ori = self.orig_src(w);
                     let mid = self.path(w);
-                    // dbg!(&mid);
                     let path = ApplicablePath { ori, mid };
-                    let _w: &mut MidNode<HAST::IdN, IdD> =
-                        &mut self.mid_arena[w.to_usize().unwrap()];
-                    let v = _w.parent;
-                    let _v: &mut MidNode<HAST::IdN, IdD> =
-                        &mut self.mid_arena[v.to_usize().unwrap()];
+                    let v = self.mid_arena[wi].parent;
+                    let vi = v.to_usize().unwrap();
                     if v != w {
-                        let cs = _v.children.as_mut().unwrap();
+                        let cs = self.mid_arena[vi].children.as_mut().unwrap();
                         let idx = cs.iter().position(|x| x == &w).unwrap();
                         cs.remove(idx);
                         let i = parent.len() - 1;
                         parent[i].idx -= 1;
-                    } // TODO how to materialize nothing ?
-                    _v.action = Some(self.actions.len());
-                    // TODO self.apply_action(&action, &w);
+                    }
+                    self.mid_arena[vi].action = Some(self.actions.len());
                     let action = SimpleAction {
                         path,
                         action: Act::Delete {},
                     };
-                    if SUBTREE_DEL {
-                        if self.dirty[w.to_usize().unwrap()] {
-                            // non uniform del.
-                            // dbg!(waiting.len());
-                            // Deletions of whole subtrees are deferred in the list of their parent, but the paths
-                            // of the following deletions (and of the deferred ones) take them into account
-                            // (they are computed in the tree where the previous deletions are applied).
-                            // So the deferred ones of the ancestors have to be emitted first, outermost first.
-                            for e in parent.iter_mut() {
-                                self.actions.extend(std::mem::take(&mut e.w));
-                            }
-                            self.actions.extend(waiting);
-                            log::trace!("{:?}", action);
-                            self.actions.push(action);
-                            // transitively
-                            self.dirty.set(v.to_usize().unwrap(), true);
-                        } else if let Some(i) = parent.len().checked_sub(1) {
-                            // dbg!(waiting.len());
-                            // uniform, so wait in parent
-                            parent[i].w.push(action);
-                        } else {
-                            // dbg!(waiting.len());
-                            log::trace!("{:?}", action);
-                            self.actions.push(action);
+                    if self.dirty[wi] {
+                        // Non uniform deletion, some descendants are not deleted with it (they moved).
+                        // Deletions of whole subtrees are deferred in the list of their parent, but the
+                        // paths of the following deletions (and of the deferred ones) take them into account
+                        // (they are computed in the tree where the previous deletions are applied).
+                        // So the deferred ones of the ancestors have to be emitted first, outermost first.
+                        for e in parent.iter_mut() {
+                            self.actions.extend(std::mem::take(&mut e.w));
                         }
+                        self.actions.extend(waiting);
+                        log::trace!("{:?}", action);
+                        self.actions.push(action);
+                        // transitively
+                        self.dirty.set(vi, true);
+                    } else if let Some(i) = parent.len().checked_sub(1) {
+                        // uniform, so wait in parent
+                        parent[i].w.push(action);
                     } else {
                         log::trace!("{:?}", action);
                         self.actions.push(action);
                     }
                 } else {
-                    if SUBTREE_DEL {
-                        // same as above, the deferred deletions of ancestors come first
-                        for e in parent.iter_mut() {
-                            self.actions.extend(std::mem::take(&mut e.w));
-                        }
-                        self.actions.extend(waiting);
+                    // same as above, the deferred deletions of ancestors come first
+                    for e in parent.iter_mut() {
+                        self.actions.extend(std::mem::take(&mut e.w));
                     }
-                    // not modified
-                    // all parents were not modified
-                    // maybe do the resources sharing now
-                    if COMPRESSION {
-                        todo!()
-                    }
+                    self.actions.extend(waiting);
                 }
             }
         }
-        if COMPRESSION {
-            // postorder compression ?
-            todo!()
-        }
     }
 
-    pub(crate) fn align_children(&mut self, w: &IdD, x: &IdD) {
-        let d = vec![];
-        let w_c = self.mid_arena[(*w).to_usize().unwrap()]
+    /// Make the children of `w` (in the middle tree) follow the order of the ones of `x` (in the destination),
+    /// by moving the ones that are not part of the longest common subsequence.
+    fn align_children(&mut self, w: &IdD, x: &IdD) {
+        let w_c: &[IdD] = self.mid_arena[w.to_usize().unwrap()]
             .children
-            .as_ref()
-            .unwrap_or(&d); //self.src_arena.children(self.store, w);
+            .as_deref()
+            .unwrap_or(&[]);
         self.src_in_order.remove_all(w_c);
         let x_c = self.dst_arena.children(x);
         self.dst_in_order.remove_all(x_c.as_slice());
 
-        // todo use iter filter collect
         let mut s1 = vec![];
         for c in w_c {
             if self.cpy_mappings.is_src(c) && x_c.contains(&self.cpy_mappings.get_dst_unchecked(c))
@@ -871,7 +823,7 @@ where
                         mid: self.path(*a),
                     };
                     // remove `a` first, the position is the one in the siblings without it
-                    let z: usize = cast(*w).unwrap();
+                    let z = w.to_usize().unwrap();
                     let cs = self.mid_arena[z].children.as_mut().unwrap();
                     let idx = cs.iter().position(|x| x == a).unwrap();
                     cs.remove(idx);
@@ -885,21 +837,11 @@ where
                         path,
                         action: Act::Move { from },
                     };
-                    // let action = SimpleAction::Move {
-                    //     sub: self.ori_to_copy(*a),
-                    //     parent: Some(*x),
-                    //     idx: k,
-                    // };
-                    // self.apply_action(&action, &self.ori_to_copy(*a));
                     let cs = self.mid_arena[z].children.as_mut().unwrap();
-                    cs.insert(cast(k).unwrap(), *a);
-                    self.mid_arena[a.to_usize().unwrap()].parent = cast(z).unwrap();
+                    cs.insert(k.to_usize().unwrap(), *a);
+                    self.mid_arena[a.to_usize().unwrap()].parent = *w;
                     self.mid_arena[a.to_usize().unwrap()].action = Some(self.actions.len());
-                    assert!({
-                        self.path(*a);
-                        true
-                    });
-                    // self.apply_move(&action, &Some(*w), &self.ori_to_copy(*a), b);
+                    self.debug_check_path(*a);
                     self.actions.push(action);
                     self.src_in_order.push(*a);
                     self.dst_in_order.push(*b);
@@ -908,8 +850,10 @@ where
         }
     }
 
-    /// find position of x in parent on dst_arena
-    pub(crate) fn find_pos(&self, x: &IdD, y: &IdD) -> HAST::Idx {
+    /// Position of `x`, a child of `y`, in the children of the node of the middle tree mapped to `y`.
+    ///
+    /// It is right after the closest previous sibling of `x` that is in order.
+    fn find_pos(&self, x: &IdD, y: &IdD) -> HAST::Idx {
         let siblings = self.dst_arena.children(y);
 
         for c in &siblings {
@@ -921,7 +865,7 @@ where
                 }
             }
         }
-        let xpos: usize = self.dst_arena.position_in_parent(x).unwrap(); //child.positionInParent();
+        let xpos: usize = self.dst_arena.position_in_parent(x).unwrap();
         let mut v: Option<IdD> = None;
 
         for c in siblings.iter().take(xpos) {
@@ -930,12 +874,11 @@ where
             };
         }
 
-        if v.is_none() {
+        let Some(v) = v else {
             return num_traits::zero();
-        }
+        };
 
-        let u = self.cpy_mappings.get_src_unchecked(&v.unwrap());
-        // // let upos = self.src_arena.position_in_parent(self.store, &u);
+        let u = self.cpy_mappings.get_src_unchecked(&v);
         let upos: HAST::Idx = {
             let p = self.mid_arena[u.to_usize().unwrap()].parent;
             let r = self.mid_arena[p.to_usize().unwrap()]
@@ -950,7 +893,9 @@ where
         upos + num_traits::one()
     }
 
-    pub(crate) fn lcs(&self, src_children: &[IdD], dst_children: &[IdD]) -> Vec<(IdD, IdD)> {
+    /// The longest common subsequence of the children of the middle tree and of the destination,
+    /// where nodes are equal if they are mapped.
+    fn lcs(&self, src_children: &[IdD], dst_children: &[IdD]) -> Vec<(IdD, IdD)> {
         longest_common_subsequence(src_children, dst_children, |src, dst| {
             self.cpy_mappings.has(src, dst)
         })
@@ -964,24 +909,16 @@ where
         .collect()
     }
 
-    pub(crate) fn md_for_middle(&self, _x: &IdD, _w: &IdD) {
-        // todo maybe later
-    }
-
-    pub(crate) fn make_inserted_node(&mut self, x: &IdD, z: &Option<IdD>) -> IdD {
+    /// Add a node to the middle tree, for the node `x` of the destination, and map them.
+    fn make_inserted_node(&mut self, x: &IdD, z: &Option<IdD>) -> IdD {
         let w = cast(self.mid_arena.len()).unwrap();
-        let z = if let Some(z) = z {
-            cast(*z).unwrap()
-        } else {
-            w
-        };
+        let z = if let Some(z) = z { *z } else { w };
         self.mid_arena.push(MidNode {
-            parent: cast(z).unwrap(),
+            parent: z,
             compressed: self.dst_arena.original(x),
             children: None,
             action: None,
         });
-        // self.moved.push(false);
         self.dirty.push(false);
         let (src_to_dst_l, dst_to_src_l) = self.cpy_mappings.capacity();
         self.cpy_mappings.topit(src_to_dst_l, dst_to_src_l);
@@ -1002,20 +939,16 @@ where
         }
     }
 
-    fn copy_to_orig(&self, w: IdD) -> IdD {
-        if self.src_arena_dont_use.len() <= cast(w).unwrap() {
-            let w: usize = cast(w).unwrap();
-            return self.cpy2ori[w - self.src_arena_dont_use.len()];
-        }
-        w
-    }
-
+    /// Path in the source tree of a node of the middle tree that comes from it.
     fn orig_src(&self, v: IdD) -> P {
-        self.src_arena_dont_use
-            .path(&self.src_arena_dont_use.root(), &self.copy_to_orig(v))
-            .into()
+        debug_assert!(
+            v.to_usize().unwrap() < self.src_arena.len(),
+            "inserted nodes are not in the source tree"
+        );
+        self.src_arena.path(&self.src_arena.root(), &v).into()
     }
 
+    /// Path in the destination tree.
     fn path_dst(&self, root: &IdD, x: &IdD) -> P {
         let mut r = vec![];
         let mut x = *x;
@@ -1030,10 +963,10 @@ where
             }
         }
         r.reverse();
-        // dbg!(&r.iter().map(|x| x.to_usize()).collect::<Vec<_>>());
         r.into()
     }
 
+    /// Path in the middle tree, starting with the slot of the root.
     fn path(&self, mut z: IdD) -> P {
         let mut r = vec![];
         loop {
@@ -1063,87 +996,29 @@ where
         r.reverse();
         r.into()
     }
-}
 
-struct Iter<'a, IdC, IdD: PrimInt> {
-    parent: Vec<(IdD, usize)>,
-    mid_arena: &'a mut [MidNode<IdC, IdD>],
-}
-
-impl<IdC, IdD: PrimInt> Iterator for Iter<'_, IdC, IdD> {
-    type Item = IdD;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let (id, idx) = self.parent.pop()?;
-            let curr = &self.mid_arena[id.to_usize().unwrap()];
-            if let Some(cs) = &curr.children {
-                if cs.len() == idx {
-                    return Some(id);
-                } else {
-                    self.parent.push((id, idx + 1));
-                    self.parent.push((cs[idx], 0));
-                }
-            } else {
-                return Some(id);
-            }
+    /// Checks (in debug builds) that `w` is correctly attached in the middle tree,
+    /// i.e., that it is in the children of its parent, up to a root.
+    fn debug_check_path(&self, w: IdD) {
+        if cfg!(debug_assertions) {
+            self.path(w);
         }
     }
 }
 
-impl<IdD: Hash + Eq + Clone> InOrderNodes<IdD> {
-    /// TODO add precondition to try to linerarly remove element (if both ordered the same way it's easy to remove without looking at lists multiple times)
-    /// Maybe use a bloom filter with a collision set ? do we have a good estimate of the number of element to store ?
+impl<IdD: Hash + Eq> InOrderNodes<IdD> {
+    // TODO if both lists are ordered the same way, it could be done linearly without a set.
     fn remove_all(&mut self, w: &[IdD]) {
-        w.iter().for_each(|x| {
-            self.1.remove(x);
-        });
-        // if let Some(a) = self.0.take() {
-        //     let mut i = 0;
-        //     let c: Vec<IdD> = a
-        //         .into_iter()
-        //         .filter(|x| {
-        //             // if i < w.len() && !w[i..].contains(x) {
-        //             //     i += 1;
-        //             //     true
-        //             // } else {
-        //             //     false
-        //             // }
-        //             !w.contains(x)
-        //         })
-        //         .collect();
-
-        //     assert_eq!(c.len(), self.1.len());
-        //     if c.len() > 0 {
-        //         self.0 = Some(c);
-        //     }
-        // } else {
-        //     assert!(self.1.is_empty());
-        // }
+        for x in w {
+            self.0.remove(x);
+        }
     }
 
-    pub(crate) fn push(&mut self, x: IdD) {
-        self.1.insert(x.clone());
-        // if let Some(l) = self.0.as_mut() {
-        //     if !l.contains(&x) {
-        //         l.push(x)
-        //     }
-        //     assert_eq!(l.len(), self.1.len());
-        // } else {
-        //     assert_eq!(1, self.1.len());
-        //     self.0 = Some(vec![x])
-        // }
+    fn push(&mut self, x: IdD) {
+        self.0.insert(x);
     }
 
     fn contains(&self, x: &IdD) -> bool {
-        self.1.contains(x)
-        // if let Some(l) = &self.0 {
-        //     let r = l.contains(x);
-        //     assert_eq!(r, self.1.contains(x));
-        //     r
-        // } else {
-        //     assert!(self.1.is_empty());
-        //     false
-        // }
+        self.0.contains(x)
     }
 }

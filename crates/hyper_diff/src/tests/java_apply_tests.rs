@@ -14,7 +14,7 @@ use hyperast_gen_ts_java::legion_with_refs::{JavaTreeGen, MDCache, tree_sitter_p
 
 use crate::actions::Actions;
 use crate::actions::action_vec::{ActionsVec, apply_action, apply_actions};
-use crate::actions::script_generator2::{Act, ApplicablePath, SimpleAction};
+use crate::actions::script_generator_paths::{Act, ApplicablePath, SimpleAction};
 use crate::tree::tree_path::CompressedTreePath;
 
 type Stores = SimpleStores<TStore>;

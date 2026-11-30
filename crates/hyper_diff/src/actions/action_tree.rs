@@ -28,7 +28,7 @@ use hyperast::position::position_accessors::SharedPath;
 use num_traits::ToPrimitive;
 
 use super::Actions;
-use super::script_generator2::{Act, ApplicablePath, SimpleAction};
+use super::script_generator_paths::{Act, ApplicablePath, SimpleAction};
 use crate::tree::tree_path::{CompressedTreePath, shared_ancestors};
 
 /// Value of [`Node::composed_offset`] for the actions that are not a part of a composed action.
@@ -862,7 +862,7 @@ mod tests {
             ms.link(src_arena.child(&src_root, s), dst_arena.child(&dst_root, d));
         }
         let dst_arena: Mpr<_> = SimpleBfsMapper::make(&dst_arena);
-        crate::actions::script_generator2::ScriptGenerator::_compute_actions(
+        crate::actions::script_generator_paths::ScriptGenerator::_compute_actions(
             &stores, &src_arena, &dst_arena, &ms,
         )
         .unwrap()

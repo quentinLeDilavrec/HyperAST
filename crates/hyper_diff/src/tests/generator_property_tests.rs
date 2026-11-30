@@ -17,7 +17,7 @@ use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 
 use crate::actions::action_vec::{ActionsVec, apply_actions};
-use crate::actions::script_generator2::{ScriptGenerator, SimpleAction};
+use crate::actions::script_generator_paths::{ScriptGenerator, SimpleAction};
 use crate::decompressed_tree_store::bfs_wrapper::SimpleBfsMapper;
 use crate::decompressed_tree_store::{CompletePostOrder, ShallowDecompressedTreeStore};
 use crate::mappings::{DefaultMappingStore, MappingStore};

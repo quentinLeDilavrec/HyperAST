@@ -3,7 +3,7 @@ use hyperast::types::{DecompressedFrom, LabelStore, Labeled, NodeStore};
 use crate::actions::Actions;
 use crate::actions::action_vec::ActionsVec;
 use crate::actions::action_vec::{TestActions, apply_actions};
-use crate::actions::script_generator2::ScriptGenerator;
+use crate::actions::script_generator_paths::ScriptGenerator;
 use crate::decompressed_tree_store::CompletePostOrder;
 use crate::decompressed_tree_store::ShallowDecompressedTreeStore;
 use crate::decompressed_tree_store::bfs_wrapper::SimpleBfsMapper;

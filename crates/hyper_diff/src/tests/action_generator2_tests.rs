@@ -7,7 +7,7 @@ use hyperast::types::{
 use crate::actions::Actions;
 use crate::actions::action_vec::{ActionsVec, TestActions};
 use crate::actions::action_vec::{apply_action, apply_actions};
-use crate::actions::script_generator2::{Act, ApplicablePath, ScriptGenerator, SimpleAction};
+use crate::actions::script_generator_paths::{Act, ApplicablePath, ScriptGenerator, SimpleAction};
 use crate::decompressed_tree_store::CompletePostOrder;
 use crate::decompressed_tree_store::ShallowDecompressedTreeStore;
 use crate::decompressed_tree_store::bfs_wrapper::SimpleBfsMapper;

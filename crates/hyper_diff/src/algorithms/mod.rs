@@ -12,7 +12,7 @@ use hyperast::types::{HyperAST, HyperASTShared, LendT};
 use hyperast::types::{WithHashs, WithSerialization, WithStats};
 
 use crate::actions::action_vec::ActionsVec;
-use crate::actions::script_generator2::SimpleAction;
+use crate::actions::script_generator_paths::SimpleAction;
 use crate::decompressed_tree_store;
 use crate::decompressed_tree_store::CompletePostOrder;
 use crate::decompressed_tree_store::ShallowDecompressedTreeStore;
@@ -450,7 +450,7 @@ impl<MD> ResultsSummary<MD> {
 
 impl<HAST, Dsrc, Ddst, M, MD> Display
     for DiffResult<
-        crate::actions::script_generator2::SimpleAction<
+        crate::actions::script_generator_paths::SimpleAction<
             HAST::Label,
             crate::tree::tree_path::CompressedTreePath<HAST::Idx>,
             HAST::IdN,

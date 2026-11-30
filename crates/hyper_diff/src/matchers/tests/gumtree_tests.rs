@@ -222,7 +222,7 @@ fn test_eq_simple_class_rename() {
     use crate::actions::Actions;
     use crate::decompressed_tree_store::bfs_wrapper;
     let dst_arena = SimpleBfsMapper::from(&node_store, &dst_arena);
-    let actions = crate::actions::script_generator2::ScriptGenerator::<
+    let actions = crate::actions::script_generator_paths::ScriptGenerator::<
         _,
         TreeRef<Tree>,
         _,

@@ -6,7 +6,7 @@ use hyperast::types::{HyperAST, LendT};
 use hyperast::types::{WithHashs, WithMetaData, WithStats};
 
 use super::{BFS, CDS, DS, DiffRes, DiffResult, tr};
-use crate::actions::script_generator2::ScriptGenerator;
+use crate::actions::script_generator_paths::ScriptGenerator;
 use crate::mappings::{MappingStore, VecStore};
 use crate::matchers::Mapper;
 use crate::matchers::heuristic::cd::lazy_bottom_up_matcher::BottomUpMatcher;

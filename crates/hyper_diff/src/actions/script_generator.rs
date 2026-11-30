@@ -304,7 +304,7 @@ where
                         num_traits::zero()
                     };
                     let action = SimpleAction::MoveUpdate {
-                        sub: x,
+                        sub: w,
                         parent: y,
                         idx: k,
                         old: w_l.unwrap(),
@@ -346,7 +346,7 @@ where
                         num_traits::zero()
                     };
                     let action = SimpleAction::Move {
-                        sub: x,
+                        sub: w,
                         parent: y,
                         idx: k,
                     };
@@ -547,11 +547,7 @@ where
             self.cpy_mappings.src_to_dst.len(),
             self.cpy_mappings.dst_to_src.len(),
         );
-        if *w > num_traits::zero() {
-            self.cpy_mappings.link(*w, *x);
-        } else {
-            panic!()
-        }
+        self.cpy_mappings.link(*w, *x);
 
         let idx = match a {
             SimpleAction::Insert { idx, .. } => idx,

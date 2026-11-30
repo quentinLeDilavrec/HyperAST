@@ -607,3 +607,53 @@ fn generated_unmapped_root_is_replaced() {
         &[(&[0], &[0])],
     );
 }
+
+/// The root of `dst` is mapped to an inner node of `src`:
+/// the node becomes a new root of the middle tree, and the old root is deleted.
+#[test]
+fn generated_root_mapped_to_inner_node() {
+    let n = generate_and_apply(
+        (
+            tree!(0, "a"; [
+                tree!(1, "b"; [
+                    tree!(2, "c")]),
+                tree!(2, "d")]),
+            tree!(1, "b"; [
+                tree!(2, "c")]),
+        ),
+        &[(&[0], &[]), (&[0, 0], &[0])],
+    );
+    // move of b to a new root, then deletion of what remains of the old root (d, then a)
+    assert_eq!(n, 3);
+}
+
+/// The root of `src` is mapped to a node that is not the root of `dst`.
+#[test]
+fn generated_root_mapped_under_a_new_root() {
+    generate_and_apply(
+        (
+            tree!(0, "a"; [
+                tree!(2, "d")]),
+            tree!(1, "z"; [
+                tree!(0, "a"; [
+                    tree!(2, "d")])]),
+        ),
+        &[(&[], &[0]), (&[0], &[0, 0])],
+    );
+}
+
+/// Roots are exchanged: each one is mapped to a node of the other tree.
+#[test]
+fn generated_roots_mapped_across() {
+    generate_and_apply(
+        (
+            tree!(0, "a"; [
+                tree!(0, "b"; [
+                    tree!(1, "x")])]),
+            tree!(0, "b"; [
+                tree!(0, "a"; [
+                    tree!(1, "x")])]),
+        ),
+        &[(&[], &[0]), (&[0], &[]), (&[0, 0], &[0, 0])],
+    );
+}

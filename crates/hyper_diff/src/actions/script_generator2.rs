@@ -451,14 +451,7 @@ where
                 let k = y.map(|y| self.find_pos(&x, &y));
                 w = self.make_inserted_node(&x, &z);
                 let ori = self.path_dst(&self.dst_arena.root(), &x);
-                let mid = if let Some(z) = z {
-                    let p: P = self.path(z);
-                    p.extend(&[k.unwrap()])
-                } else if let Some(k) = k {
-                    vec![k].into()
-                } else {
-                    vec![num_traits::one()].into()
-                };
+                let mid = self.mid_dest(z, k.unwrap_or_else(num_traits::zero));
                 let path = ApplicablePath { ori, mid };
                 let action = SimpleAction {
                     path,
@@ -588,17 +581,8 @@ where
                     } else {
                         num_traits::zero()
                     };
-                    let mid = if let Some(z) = z {
-                        self.path(z).extend(&[k])
-                    } else {
-                        vec![k].into()
-                    };
+                    let mid = self.mid_dest(z, k);
                     let ori = self.path_dst(&self.dst_arena.root(), &x);
-                    // let ori = if let Some(z) = z {
-                    //     self.orig_src(z).extend(&[k])
-                    // } else {
-                    //     CompressedTreePath::from(vec![k])
-                    // };
 
                     let act = if w_l != x_l {
                         // and also rename
@@ -606,11 +590,7 @@ where
                         //     from,
                         //     new: x_l.unwrap(),
                         // }
-                        let mid = if let Some(z) = z {
-                            self.path(z).extend(&[k])
-                        } else {
-                            vec![k].into()
-                        };
+                        let mid = self.mid_dest(z, k);
                         let ori = self.path_dst(&self.dst_arena.root(), &x);
                         let path = ApplicablePath { ori, mid };
                         let action = SimpleAction {
@@ -640,7 +620,11 @@ where
                             };
                             self.mid_arena[w.to_usize().unwrap()].parent = cast(z).unwrap();
                         } else {
-                            self.mid_arena[w.to_usize().unwrap()].parent = cast(w).unwrap();
+                            // `x` is the root of the destination but `w` was not a root:
+                            // it becomes a new root of the middle tree (`mid_dest` gave its slot).
+                            // The old root, if any, stays in `mid_root` to keep the slots stable.
+                            self.mid_arena[w.to_usize().unwrap()].parent = w;
+                            self.mid_root.push(w);
                         }
                         self.mid_arena[w.to_usize().unwrap()].action = Some(self.actions.len());
                         assert!({
@@ -730,6 +714,11 @@ where
         // Inserted roots (e.g. when the roots are not mapped) hold moved subtrees too,
         // the paths of the deletions only depend on the position of the root, which is stable.
         for root in self.mid_root.clone() {
+            // A root that was moved under another node is reached from its new root.
+            // It keeps its slot, as slots of the other roots do not change.
+            if self.mid_arena[root.to_usize().unwrap()].parent != root {
+                continue;
+            }
             let mut parent: Vec<Ele<IdD, usize, _>> = vec![Ele::new(root)];
             loop {
                 let next;
@@ -877,11 +866,16 @@ where
         for a in &s1 {
             for b in &s2 {
                 if self.ori_mappings.unwrap().has(a, b) && !lcs.contains(&(*a, *b)) {
-                    let k = self.find_pos(b, x);
                     let from = ApplicablePath {
                         ori: self.orig_src(*a),
                         mid: self.path(*a),
                     };
+                    // remove `a` first, the position is the one in the siblings without it
+                    let z: usize = cast(*w).unwrap();
+                    let cs = self.mid_arena[z].children.as_mut().unwrap();
+                    let idx = cs.iter().position(|x| x == a).unwrap();
+                    cs.remove(idx);
+                    let k = self.find_pos(b, x);
                     let path = ApplicablePath {
                         ori: self.orig_src(*w).extend(&[k]),
                         // the destination is where `a` is inserted in `w` below, once removed
@@ -897,23 +891,8 @@ where
                     //     idx: k,
                     // };
                     // self.apply_action(&action, &self.ori_to_copy(*a));
-                    let z: usize = cast(*w).unwrap();
-                    let cs = self.mid_arena[z.to_usize().unwrap()]
-                        .children
-                        .as_mut()
-                        .unwrap();
-                    let idx = cs.iter().position(|x| x == a).unwrap();
-                    cs.remove(idx);
-                    if let Some(cs) = self.mid_arena[z].children.as_mut() {
-                        let k = cast(k).unwrap();
-                        if k < cs.len() {
-                            cs.insert(k, *a)
-                        } else {
-                            cs.push(*a)
-                        }
-                    } else {
-                        self.mid_arena[z].children = Some(vec![*a])
-                    };
+                    let cs = self.mid_arena[z].children.as_mut().unwrap();
+                    cs.insert(cast(k).unwrap(), *a);
                     self.mid_arena[a.to_usize().unwrap()].parent = cast(z).unwrap();
                     self.mid_arena[a.to_usize().unwrap()].action = Some(self.actions.len());
                     assert!({
@@ -1008,6 +987,19 @@ where
         self.cpy_mappings.topit(src_to_dst_l, dst_to_src_l);
         self.cpy_mappings.link(w, *x);
         w
+    }
+
+    /// Path in the middle tree where a node of the destination is put, as the `k`th child of `z`.
+    ///
+    /// Without `z`, the node is a new root of the middle tree, it is added after the existing ones,
+    /// i.e., `mid_root` has to be extended with it right after (this is a path of length one,
+    /// the slot of the root among the roots of the middle tree).
+    fn mid_dest(&self, z: Option<IdD>, k: HAST::Idx) -> P {
+        if let Some(z) = z {
+            self.path(z).extend(&[k])
+        } else {
+            vec![cast(self.mid_root.len()).unwrap()].into()
+        }
     }
 
     fn copy_to_orig(&self, w: IdD) -> IdD {

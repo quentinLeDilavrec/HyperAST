@@ -35,9 +35,14 @@ tree-sitter-graph = { workspace = true }
 hyperast_tsquery = { workspace = true, features = ["tsg"] }
 hyperast_gen_ts_java = { workspace = true } #, features = ["subtree-stats"]
 criterion = { workspace = true }
+# peak resident memory in the benchmarks
+libc = "0.2"
 
 [target.'cfg(not(target_env = "msvc"))'.dev-dependencies]
 jemallocator = { package = "tikv-jemallocator", version = "0.5.0" }
+# heap statistics in the benchmarks
+jemalloc-ctl = { package = "tikv-jemalloc-ctl", version = "0.5.4" }
+jemalloc-sys = { package = "tikv-jemalloc-sys", version = "0.5.4" }
 
 [[bench]]
 name = "construction_runtime"

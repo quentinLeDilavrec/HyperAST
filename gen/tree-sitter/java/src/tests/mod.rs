@@ -18,6 +18,8 @@ mod test_cases;
 
 mod legion_ts_simp;
 
+mod stats;
+
 #[test]
 fn type_test_generic_eq() {
     use hyperast::types::HyperType;

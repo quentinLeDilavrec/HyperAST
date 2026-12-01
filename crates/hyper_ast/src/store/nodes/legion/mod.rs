@@ -5,6 +5,8 @@ use std::ops::Deref;
 use legion::storage::{Component, IntoComponentSource};
 use legion::{EntityStore, World};
 
+use crate::store::defaults::LabelIdentifier;
+
 use super::{Compo, CompoRegister, ErasedHolder, ErasedInserter};
 
 pub mod dyn_builder;
@@ -99,6 +101,66 @@ fn default_dedup_hashmap() -> DedupInner {
 impl NodeStoreInner {
     pub fn make_dedup_map() -> DedupMap {
         DedupMap(default_dedup_hashmap())
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn print_shape_stats<K: Component + Copy>(
+        &self,
+    ) -> (Vec<(u64, LabelIdentifier)>, Vec<(u64, K)>) {
+        fn nodeid_as_u64(id: NodeIdentifier) -> u64 {
+            unsafe { std::mem::transmute(id) }
+        }
+        use super::compo;
+        use legion::IntoQuery;
+        eprintln!("count: {}", self.count);
+        let mut query = <&compo::CS<NodeIdentifier>>::query();
+        query.iter_chunks(&self.internal).for_each(|chunk| {
+            chunk.into_iter_entities().for_each(|(id, cs)| {
+                eprint!("{:016b}:", nodeid_as_u64(id));
+                for c in cs.0.iter() {
+                    eprint!(" {:016b}", nodeid_as_u64(*c));
+                }
+                eprintln!()
+            })
+        });
+        let mut query = <&compo::CS0<NodeIdentifier, 1>>::query();
+        query.iter_chunks(&self.internal).for_each(|chunk| {
+            chunk.into_iter_entities().for_each(|(id, cs)| {
+                eprint!("{:016b}:", nodeid_as_u64(id));
+                for c in cs.0.iter() {
+                    eprint!(" {:016b}", nodeid_as_u64(*c));
+                }
+                eprintln!()
+            })
+        });
+        let mut query = <&compo::CS0<NodeIdentifier, 2>>::query();
+        query.iter_chunks(&self.internal).for_each(|chunk| {
+            chunk.into_iter_entities().for_each(|(id, cs)| {
+                eprint!("{:016b}:", nodeid_as_u64(id));
+                for c in cs.0.iter() {
+                    eprint!(" {:016b}", nodeid_as_u64(*c));
+                }
+                eprintln!()
+            })
+        });
+        let mut q1 = <&LabelIdentifier>::query();
+        let mut q2 = <&K>::query();
+        (
+            q1.iter_chunks(&self.internal)
+                .flat_map(|chunk| {
+                    chunk
+                        .into_iter_entities()
+                        .map(|(id, l)| (nodeid_as_u64(id), *l))
+                })
+                .collect::<Vec<_>>(),
+            q2.iter_chunks(&self.internal)
+                .flat_map(|chunk| {
+                    chunk
+                        .into_iter_entities()
+                        .map(|(id, k)| (nodeid_as_u64(id), *k))
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 }
 

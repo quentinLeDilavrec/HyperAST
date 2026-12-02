@@ -39,7 +39,7 @@ default-members = [
 [workspace.dependencies]
 tree-sitter-graph = { version = "0.13.0" }
 streaming-iterator = "0.1.9" # used for recent versions of tree-sitter
-tree-sitter = { version = "0.25.0" }
+tree-sitter = { version = "0.26.0" }
 hyper_diff = { path = "./crates/hyper_diff" }
 hyperast = { path = "./crates/hyper_ast", default-features = false }
 hyperast_tsquery = { path = "./crates/tsquery" }
@@ -66,11 +66,11 @@ criterion = { version = "0.6.1", features = [
 
 
 [patch.crates-io]
-tree-sitter-graph = { git = "https://github.com/quentinLeDilavrec/tree-sitter-graph", rev = "0f56930d32dc232ced0e42a7593f813be4877f85", version = "0.13" }
+tree-sitter-graph = { git = "https://github.com/quentinLeDilavrec/tree-sitter-graph", rev = "02ee807eb179e289b3e5e086251362ae1b458536", version = "0.13" }
 # tree-sitter-graph = { path = "../tree-sitter-graph", optional = true }
 legion = { git = "https://github.com/quentinLeDilavrec/legion", rev = "9929c5cdd1f0b844071a00725632c7c39b6fff39" }
 # legion = { path = "../legion" }
-criterion = { git = "https://github.com/quentinLeDilavrec/criterion.rs", rev = "4ad431f1893f4963f477f724620c543cff2835e9" }
+criterion = { git = "https://github.com/quentinLeDilavrec/criterion.rs", rev = "c5ebe3d84d1380d18674b458da4f07ab7d8ff0ff" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "allow" }

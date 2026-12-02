@@ -223,8 +223,8 @@ fn inputs() -> Vec<Input> {
 }
 
 fn construction_group(c: &mut Criterion) {
-    let resummarize = c.resummarize;
-    let Ok(throughput_kind) = c.throughput.parse();
+    let resummarize = c.is_resummarize();
+    let Ok(throughput_kind) = c.get_throughput_kind().unwrap_or_default().parse();
 
     let mut group = c.benchmark_group("HyperAST Construction");
 
@@ -236,7 +236,7 @@ fn construction_group(c: &mut Criterion) {
         let memory_id = format!("HyperAST Construction/HyperAST/{parameter}");
         if resummarize {
             thrpt(&throughput_kind, &mut group, p);
-            group.only_resumarize(BenchmarkId::new("HyperAST", parameter));
+            group.only_resummarize(BenchmarkId::new("HyperAST", parameter));
             continue;
         }
         group.bench_with_input_prepared(

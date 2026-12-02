@@ -20,8 +20,8 @@ impl<'b, Mea: Measurement> WithSetup for B<'b, Mea> {
 
 #[allow(clippy::const_is_empty)] // the routine filter list is meant to be edited, empty accepts all
 fn bottomup_group(c: &mut Criterion) {
-    let only_summarize = c.resummarize;
-    let Ok(throughput_kind) = c.throughput.parse();
+    let only_summarize = c.is_resummarize();
+    let Ok(throughput_kind) = c.get_throughput_kind().unwrap_or_default().parse();
     let mut group = c.benchmark_group("BottomUp_runtime_commits");
     // some filtering to avoid cluttering summary
     let depth = 10; // nb of diffs to compute
@@ -133,7 +133,7 @@ fn only_set_throughput<Mea: Measurement>(
         );
         p.group.throughput(Throughput::Elements(throughput));
         p.group
-            .only_resumarize(BenchmarkId::new(&name, format!("{}/{}", p.i.name, i)));
+            .only_resummarize(BenchmarkId::new(&name, format!("{}/{}", p.i.name, i)));
     }
 }
 

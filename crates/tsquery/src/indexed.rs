@@ -36,6 +36,9 @@ impl StepId {
     pub(crate) fn next_step_index(&self) -> StepId {
         Self(self.0 + 1)
     }
+    pub(crate) fn prev_step_index(&self) -> StepId {
+        Self(self.0.saturating_sub(1))
+    }
 
     pub(crate) fn dec(&mut self) -> bool {
         if self.0 == 0 {

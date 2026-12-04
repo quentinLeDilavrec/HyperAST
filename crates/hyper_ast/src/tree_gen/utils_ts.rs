@@ -90,7 +90,8 @@ impl crate::tree_gen::parser::Node for TNode<'_> {
     }
 
     fn child(&self, i: usize) -> Option<Self> {
-        self.0.child(i).map(TNode)
+        debug_assert!(i < u32::MAX as usize);
+        self.0.child(i as u32).map(TNode)
     }
 
     fn is_named(&self) -> bool {

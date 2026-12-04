@@ -103,11 +103,12 @@ const STEP_FLAGS: &[&str] = &[
     "is_last_child",
     "is_pass_through",
     "is_dead_end",
-    "alternative_is_immediate",
+    "is_inside_alternation",
     "contains_captures",
     "root_pattern_guaranteed",
     "parent_pattern_guaranteed",
     "is_missing",
+    "alternative_is_skip",
 ];
 
 /// Variants of the C enum `TreeCursorStep` (tree_cursor.h), the C ones are prefixed with the enum name.

@@ -1,9 +1,9 @@
 //! Mirrors of tree-sitter's *private* C structs (`lib/src/query.c`, `lib/src/tree_cursor.h`).
 //!
 //! None of these are part of tree-sitter's public ABI, they can change in any release,
-//! **including patch releases**. They were last checked against `tree-sitter = 0.25.10`.
-//! (`0.26` already differs: `alternative_is_immediate` became `is_inside_alternation`
-//! and a new `alternative_is_skip` flag was added to `QueryStep`.)
+//! **including patch releases**. They were last checked against `tree-sitter = 0.26.13`.
+//! (Compared to `0.25`, `QueryStep.alternative_is_immediate` became `is_inside_alternation`
+//! and a new `alternative_is_skip` flag was added.)
 //!
 //! To keep this from silently going wrong:
 //! - `build.rs` compiles a probe including tree-sitter's actual `query.c`, and generates const
@@ -65,11 +65,12 @@ pub(crate) struct TSPatternEntry {
 ///   bool is_last_child: 1;
 ///   bool is_pass_through: 1;
 ///   bool is_dead_end: 1;
-///   bool alternative_is_immediate: 1;
+///   bool is_inside_alternation: 1;
 ///   bool contains_captures: 1;
 ///   bool root_pattern_guaranteed: 1;
 ///   bool parent_pattern_guaranteed: 1;
 ///   bool is_missing: 1;
+///   bool alternative_is_skip: 1;
 /// } QueryStep;
 /// ```
 ///
@@ -88,8 +89,8 @@ pub(crate) struct TSQueryStep {
     pub(crate) depth: u16,
     pub(crate) alternative_index: u16,
     pub(crate) negated_field_list_id: u16,
-    /// bitfield corresponding to the 10 following flags (in order, from the least significant bit)
-    /// The 6 remaining bits are padding that tree-sitter does not initialize, never read them.
+    /// bitfield corresponding to the 11 following flags (in order, from the least significant bit)
+    /// The 5 remaining bits are padding that tree-sitter does not initialize, never read them.
     ///
     /// NOTE cannot use one bit attrs in rust without using macro,
     /// and even then it cannot be accessed like an attribute
@@ -99,11 +100,12 @@ pub(crate) struct TSQueryStep {
     // is_last_child: bool,
     // is_pass_through: bool,
     // is_dead_end: bool,
-    // alternative_is_immediate: bool,
+    // is_inside_alternation: bool,
     // contains_captures: bool,
     // root_pattern_guaranteed: bool,
     // parent_pattern_guaranteed: bool,
     // is_missing: bool,
+    // alternative_is_skip: bool,
 }
 
 impl std::fmt::Debug for TSQueryStep {
@@ -121,7 +123,7 @@ impl std::fmt::Debug for TSQueryStep {
             .field("is_last_child", &self.is_last_child())
             .field("is_pass_through", &self.is_pass_through())
             .field("is_dead_end", &self.is_dead_end())
-            .field("alternative_is_immediate", &self.alternative_is_immediate())
+            .field("is_inside_alternation", &self.is_inside_alternation())
             .field("contains_captures", &self.contains_captures())
             .field("root_pattern_guaranteed", &self.root_pattern_guaranteed())
             .field(
@@ -129,6 +131,7 @@ impl std::fmt::Debug for TSQueryStep {
                 &self.parent_pattern_guaranteed(),
             )
             .field("is_missing", &self.is_missing())
+            .field("alternative_is_skip", &self.alternative_is_skip())
             .finish()
     }
 }
@@ -139,11 +142,12 @@ impl TSQueryStep {
     const IS_LAST_CHILD: u16 = 1 << 2;
     const IS_PASS_THROUGH: u16 = 1 << 3;
     const IS_DEAD_END: u16 = 1 << 4;
-    const ALTERNATIVE_IS_IMMEDIATE: u16 = 1 << 5;
+    const IS_INSIDE_ALTERNATION: u16 = 1 << 5;
     const CONTAINS_CAPTURES: u16 = 1 << 6;
     const ROOT_PATTERN_GUARANTEED: u16 = 1 << 7;
     const PARENT_PATTERN_GUARANTEED: u16 = 1 << 8;
     const IS_MISSING: u16 = 1 << 9;
+    const ALTERNATIVE_IS_SKIP: u16 = 1 << 10;
 
     pub(crate) fn is_named(&self) -> bool {
         // (for_statement
@@ -172,8 +176,10 @@ impl TSQueryStep {
     pub(crate) fn is_dead_end(&self) -> bool {
         self.bit_field & Self::IS_DEAD_END != 0
     }
-    pub(crate) fn alternative_is_immediate(&self) -> bool {
-        self.bit_field & Self::ALTERNATIVE_IS_IMMEDIATE != 0
+    /// Only written by tree-sitter on the pass through steps of quantifiers (`+` and `*`),
+    /// see the `QueryStep` docs in `query.c`.
+    pub(crate) fn is_inside_alternation(&self) -> bool {
+        self.bit_field & Self::IS_INSIDE_ALTERNATION != 0
     }
     pub(crate) fn contains_captures(&self) -> bool {
         self.bit_field & Self::CONTAINS_CAPTURES != 0
@@ -187,6 +193,10 @@ impl TSQueryStep {
     /// NOTE not (yet) taken into account by HyperAST's own query matching.
     pub(crate) fn is_missing(&self) -> bool {
         self.bit_field & Self::IS_MISSING != 0
+    }
+    /// The `alternative_index` of this step is the forward skip of a `?` or `*` quantifier.
+    pub(crate) fn alternative_is_skip(&self) -> bool {
+        self.bit_field & Self::ALTERNATIVE_IS_SKIP != 0
     }
 }
 
@@ -482,7 +492,7 @@ mod tests {
         assert!(s.iter().any(|s| s.is_dead_end()));
 
         // quantifier
-        // `+` and `*` both add a pass through step looping back, flagged `alternative_is_immediate`
+        // `+` and `*` both add a pass through step looping back
         for q in [
             "(block (expression_statement)* @e)",
             "(block (expression_statement)+ @e)",
@@ -490,13 +500,31 @@ mod tests {
             let s = steps_of(q);
             assert!(s.iter().any(|s| s.alternative_index != u16::MAX));
             assert!(s.iter().any(|s| s.is_pass_through()), "{s:#?}");
-            assert!(s.iter().any(|s| s.alternative_is_immediate()), "{s:#?}");
+            assert!(s.iter().all(|s| !s.is_inside_alternation()), "{s:#?}");
         }
-        let s = steps_of("(block (expression_statement) @e)");
+        // `*` and `?` flag the step whose alternative is the forward skip
+        for q in [
+            "(block (expression_statement)* @e)",
+            "(block (expression_statement)? @e)",
+        ] {
+            let s = steps_of(q);
+            let skips: Vec<_> = s.iter().filter(|s| s.alternative_is_skip()).collect();
+            assert_eq!(skips.len(), 1, "{s:#?}");
+            assert_ne!(skips[0].alternative_index, u16::MAX);
+        }
+        let s = steps_of("(block (expression_statement)+ @e)");
+        assert!(s.iter().all(|s| !s.alternative_is_skip()), "{s:#?}");
+        // quantifiers in an alternation are flagged
+        let s = steps_of("[(block (expression_statement)+ @e) (identifier)]");
         assert!(
             s.iter()
-                .all(|s| !s.is_pass_through() && !s.alternative_is_immediate())
+                .any(|s| s.is_pass_through() && s.is_inside_alternation()),
+            "{s:#?}"
         );
+        let s = steps_of("(block (expression_statement) @e)");
+        assert!(s.iter().all(|s| !s.is_pass_through()
+            && !s.is_inside_alternation()
+            && !s.alternative_is_skip()));
 
         // negated fields
         let q = crate::Query::init_tsquery("(class_declaration !name)", java.clone()).unwrap();

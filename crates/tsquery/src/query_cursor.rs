@@ -16,19 +16,21 @@ pub struct State {
     pub(crate) start_depth: u16,
     pub(crate) step_index: super::indexed::StepId,
     pub(crate) pattern_index: PatternId,
-    pub(crate) bitfield: u16,
+    pub(crate) bitfield: u32,
     // consumed_capture_count: u16, // 12
     // seeking_immediate_match: bool, // 1
     // has_in_progress_alternatives: bool, // 1
     // dead: bool, // 1
     // needs_parent: bool, // 1
+    // skipped_quantifier: bool, // 1
 }
 
 impl State {
-    pub(crate) const SEEKING_IMMEDIATE_MATCH: u16 = 1 << 12;
-    pub(crate) const IN_PROGRESS_ALTERNATIVES: u16 = 1 << (12 + 1);
-    pub(crate) const DEAD: u16 = 1 << (12 + 2);
-    pub(crate) const NEEDS_PARENT: u16 = 1 << (12 + 3);
+    pub(crate) const SEEKING_IMMEDIATE_MATCH: u32 = 1 << 12;
+    pub(crate) const IN_PROGRESS_ALTERNATIVES: u32 = 1 << (12 + 1);
+    pub(crate) const DEAD: u32 = 1 << (12 + 2);
+    pub(crate) const NEEDS_PARENT: u32 = 1 << (12 + 3);
+    pub(crate) const SKIPPED_QUANTIFIER: u32 = 1 << (12 + 4);
     pub(crate) fn new(pattern: &PatternEntry, start_depth: Depth, depth: Depth) -> Self {
         let mut bitfield = Self::SEEKING_IMMEDIATE_MATCH;
         if depth == 1 {
@@ -39,6 +41,7 @@ impl State {
         // has_in_progress_alternatives: false,
         // needs_parent: step.depth == 1,
         // dead: false,
+        // skipped_quantifier: false,
         assert!(start_depth < u16::MAX as u32);
         Self {
             id: crate::indexed::StateId::MAX,
@@ -53,7 +56,7 @@ impl State {
         self.pattern_index
     }
     pub(crate) const fn consumed_capture_count(&self) -> u16 {
-        self.bitfield & 4095 // ie 12 ones
+        (self.bitfield & 4095) as u16 // ie 12 ones
     }
     pub(crate) fn inc_consumed_capture_count(&mut self) {
         // VALIDITY: consumed_capture_count is on the least significant digit.
@@ -88,6 +91,16 @@ impl State {
     }
     pub(crate) fn no_need_parent(&mut self) {
         self.bitfield &= !Self::NEEDS_PARENT
+    }
+    pub(crate) const fn has_skipped_quantifier(&self) -> bool {
+        self.bitfield & Self::SKIPPED_QUANTIFIER != 0
+    }
+    pub(crate) fn skipped_quantifier(&mut self, v: bool) {
+        if v {
+            self.bitfield |= Self::SKIPPED_QUANTIFIER
+        } else {
+            self.bitfield &= !Self::SKIPPED_QUANTIFIER
+        }
     }
 
     fn start_depth(&self) -> Depth {
@@ -432,7 +445,7 @@ where
                     node_does_match = state!(@step).is(symbol);
                 }
                 let mut later_sibling_can_match = status.has_later_siblings();
-                if (state!(@step).is_immediate() && is_named)
+                if (state!(@step).is_immediate() && is_named && !state!().has_skipped_quantifier())
                     || state!().is_seeking_immediate_match()
                 {
                     later_sibling_can_match = false;
@@ -607,6 +620,9 @@ where
                 // Advance this state to the next step of its pattern.
                 state!().step_index.inc();
                 state!().not_seeking_immediate_match();
+                // The zero-skip's vacuous-anchor exemption only covers the immediate
+                // step it lands on. Once the state advances, a later anchor is normal.
+                state!().skipped_quantifier(false);
                 log::trace!(
                     "  advance state. pattern:{}, step:{}",
                     state!().pattern_index,
@@ -653,13 +669,26 @@ where
                             state!(_k).step_index.inc();
                         }
 
+                        // A `?`/`*` zero-skip past a step that carries a trailing last-child
+                        // anchor transfers that requirement to the last matched node. The
+                        // skip is only valid if that node really is the last named child.
+                        if query.steps[_s].alternative_is_skip()
+                            && query.steps[_s].is_last_child()
+                            && status.has_later_named_siblings()
+                        {
+                            if !pt {
+                                k += 1;
+                            }
+                            continue;
+                        }
+
                         if let Some(_copy) = self.exec_state.copy_state(&mut _k) {
                             log::trace!(
-                                "  split state for branch. pattern:{}, from_step:{}, to_step:{}, immediate:{}, capture_count: {}",
+                                "  split state for branch. pattern:{}, from_step:{}, to_step:{}, alt_is_skip:{}, capture_count: {}",
                                 state!(_copy).pattern_index,
                                 state!(_copy).step_index,
                                 state!(@step).alternative_index().unwrap_or(StepId::NONE),
-                                state!(@step).alternative_is_immediate(),
+                                state!(@step).alternative_is_skip(),
                                 self.exec_state
                                     .capture_list_pool
                                     .get(state!(_copy).capture_list_id)
@@ -667,11 +696,42 @@ where
                             );
                             end_index += 1;
                             copy_count += 1;
-                            // dbg!(state!(_k).step_index, _k, _copy);
-                            // dbg!(state!(@step _k).alternative_index);
                             state!(_copy).step_index = query.steps[_s].alternative_index().unwrap();
-                            if query.steps[_s].alternative_is_immediate() {
+                            if query.steps[_s].is_pass_through() {
                                 state!(_copy).seeking_immediate_match();
+                            }
+                            // Taking a `?`/`*` zero-skip means the quantified subpattern matched
+                            // nothing. How an adjacent anchor behaves then depends on where it sat:
+                            if query.steps[_s].alternative_is_skip() {
+                                if !query.steps[_s].is_immediate() {
+                                    let skip_target =
+                                        &query.steps[query.steps[_s].alternative_index().unwrap()];
+                                    // QueryStep *skip_target = array_get(
+                                    //     &self->query->steps,
+                                    //     child_step->alternative_index
+                                    // );
+                                    // // No leading anchor on the skipped step, so an immediately-following
+                                    // // anchor on the skip target is vacuous (`Q* . B` with zero `Q` lets
+                                    // // `B` match anywhere).
+                                    // copy->skipped_quantifier = skip_target->depth == child_step->depth;
+                                    state!(_copy).skipped_quantifier(
+                                        skip_target.depth == query.steps[_s].depth,
+                                    );
+                                } else if query.steps[state!(_k).step_index.prev_step_index()].depth
+                                    < query.steps[_s].depth
+                                // array_get(&self->query->steps, child_state->step_index - 1)->depth < child_step->depth
+                                // (raw depths, like in C, the previous step can be a DONE marker)
+                                {
+                                    // // The skipped step was the parent's first child pattern and carried a
+                                    // // leading *boundary* anchor (`(P . Q* Y)`). Transfer the first-child
+                                    // // requirement to the skip target so it survives the empty run: `Y`
+                                    // // must still be the parent's first named child.
+                                    // copy->seeking_immediate_match = true;
+                                    state!(_copy).seeking_immediate_match();
+                                }
+                                // Otherwise the skipped step carried a leading *between* anchor
+                                // (`A . Q* ...`): with zero `Q` that adjacency vanishes, while the skip
+                                // target's own anchor, if any, still applies (`A . Q* . B` stays adjacent).
                             }
                         }
                         if !pt {
@@ -726,7 +786,10 @@ where
                     let (left_contains_right, right_contains_left) =
                         (self.exec_state).compare_captures(&curr_state!(), &other_state!());
                     if left_contains_right {
-                        if curr_state!().step_index == other_state!().step_index {
+                        if curr_state!().step_index == other_state!().step_index
+                            && (other_state!().is_seeking_immediate_match()
+                                || !curr_state!().is_seeking_immediate_match())
+                        {
                             log::trace!(
                                 "  drop shorter state. pattern: {}, step_index: {}",
                                 curr_state!().pattern_index,
@@ -740,7 +803,10 @@ where
                         other_state!().in_progress_alternatives();
                     }
                     if right_contains_left {
-                        if curr_state!().step_index == other_state!().step_index {
+                        if curr_state!().step_index == other_state!().step_index
+                            && (curr_state!().is_seeking_immediate_match()
+                                || !other_state!().is_seeking_immediate_match())
+                        {
                             log::trace!(
                                 "  drop shorter state. pattern: {}, step_index: {}",
                                 curr_state!().pattern_index,

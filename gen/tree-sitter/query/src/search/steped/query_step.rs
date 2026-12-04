@@ -316,7 +316,7 @@ pub(crate) fn print_query_step(
     }
     write!(f, "}}")?;
     // NOTE C is not always zerowing the 7 unused bits so lets mask them
-    write!(f, " bitfield: {:b}", step.bit_field & 0b111111111)
+    write!(f, " bitfield: {:b}", step.bit_field & 0b11111111111)
 }
 
 pub(crate) fn symbol_name<'a>(

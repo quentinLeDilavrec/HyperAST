@@ -117,16 +117,19 @@ pub(crate) struct QueryStep {
     // optional
     negated_field_list_id: u16, // TODO use a custom id
     /// bitfield corresponding to the 9 following flags
+    ///
     bit_field: u16,
-    // is_named: bool,
-    // is_immediate: bool,
-    // is_last_child: bool,
-    // is_pass_through: bool,
-    // is_dead_end: bool,
-    // alternative_is_immediate: bool,
-    // contains_captures: bool,
-    // root_pattern_guaranteed: bool,
-    // parent_pattern_guaranteed: bool,
+    // is_named: 1,
+    // is_immediate: 1,
+    // is_last_child: 1,
+    // is_pass_through: 1,
+    // is_dead_end: 1,
+    // is_inside_alternation: 1,
+    // contains_captures: 1,
+    // root_pattern_guaranteed: 1,
+    // parent_pattern_guaranteed: 1,
+    // is_missing: 1,
+    // alternative_is_skip: 1,
 }
 
 impl QueryStep {
@@ -691,8 +694,8 @@ impl QueryStep {
     pub(crate) fn is_dead_end(&self) -> bool {
         self.bit_field & StepFlags::is_dead_end != 0
     }
-    pub(crate) fn alternative_is_immediate(&self) -> bool {
-        self.bit_field & StepFlags::alternative_is_immediate != 0
+    pub(crate) fn is_inside_alternation(&self) -> bool {
+        self.bit_field & StepFlags::is_inside_alternation != 0
     }
     pub(crate) fn contains_captures(&self) -> bool {
         self.bit_field & StepFlags::contains_captures != 0
@@ -702,6 +705,13 @@ impl QueryStep {
     }
     pub(crate) fn parent_pattern_guaranteed(&self) -> bool {
         self.bit_field & StepFlags::parent_pattern_guaranteed != 0
+    }
+    pub(crate) fn is_missing(&self) -> bool {
+        self.bit_field & StepFlags::is_missing != 0
+    }
+    /// The `alternative_index` of this step is the forward skip of a `?` or `*` quantifier.
+    pub(crate) fn alternative_is_skip(&self) -> bool {
+        self.bit_field & StepFlags::alternative_is_skip != 0
     }
     pub(crate) fn has_immediate_pred(&self) -> bool {
         self.bit_field & StepFlags::is_immediate_pred != 0
@@ -716,15 +726,17 @@ impl QueryStep {
 }
 
 pub(crate) struct StepFlags {
-    // is_named: bool,
-    // is_immediate: bool,
-    // is_last_child: bool,
-    // is_pass_through: bool,
-    // is_dead_end: bool,
-    // alternative_is_immediate: bool,
-    // contains_captures: bool,
-    // root_pattern_guaranteed: bool,
-    // parent_pattern_guaranteed: bool,
+    // is_named: 1,
+    // is_immediate: 1,
+    // is_last_child: 1,
+    // is_pass_through: 1,
+    // is_dead_end: 1,
+    // is_inside_alternation: 1,
+    // contains_captures: 1,
+    // root_pattern_guaranteed: 1,
+    // parent_pattern_guaranteed: 1,
+    // is_missing: 1,
+    // alternative_is_skip: 1,
 }
 #[allow(non_upper_case_globals)]
 impl StepFlags {
@@ -733,18 +745,13 @@ impl StepFlags {
     const is_last_child: u16 = 1 << 2;
     const is_pass_through: u16 = 1 << 3;
     const is_dead_end: u16 = 1 << 4;
-    const alternative_is_immediate: u16 = 1 << 5;
+    const is_inside_alternation: u16 = 1 << 5;
     const contains_captures: u16 = 1 << 6;
     const root_pattern_guaranteed: u16 = 1 << 7;
     const parent_pattern_guaranteed: u16 = 1 << 8;
-    const is_immediate_pred: u16 = 1 << 9;
-    // const is_neg: u16 = 1 << 10;
-
-    // const is_special: u8 = 1 << 3;
-    // const alternative_is_immediate: u8 = 1 << 4;
-    // const contains_captures: u8 = 1 << 5;
-    // const root_pattern_guaranteed: u8 = 1 << 6;
-    // const parent_pattern_guaranteed: u8 = 1 << 7;
+    const is_missing: u16 = 1 << 9;
+    const alternative_is_skip: u16 = 1 << 10;
+    const is_immediate_pred: u16 = 1 << 11;
 }
 
 #[derive(Clone)]
@@ -763,13 +770,23 @@ impl Query {
         }
     }
 
+    /// Port of `ts_query__step_is_fallible` (query.c)
     pub(super) fn step_is_fallible(&self, step_index: StepId) -> bool {
-        assert!(self.steps.contains(step_index.next_step_index()));
         let step = &self.steps[step_index];
-        let next_step = &self.steps[step_index.next_step_index()];
+        // pass through steps only exist to branch, they never match a node.
+        let mut next_step_index = step_index;
+        let next_step = loop {
+            next_step_index = next_step_index.next_step_index();
+            assert!(self.steps.contains(next_step_index));
+            let next_step = &self.steps[next_step_index];
+            if !next_step.is_pass_through() {
+                break next_step;
+            }
+        };
         next_step.depth != PATTERN_DONE_MARKER
-            && next_step.depth > step.depth
-            && !next_step.parent_pattern_guaranteed()
+            && (next_step.depth > step.depth
+                || (next_step.depth == step.depth && next_step.is_immediate()))
+            && (!next_step.parent_pattern_guaranteed() || step.is_wildcard())
     }
 
     pub(super) fn pattern_map_search(&self, needle: super::Symbol) -> Option<usize> {
@@ -1880,7 +1897,8 @@ fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayStr) {
             if let Some(alt) = step.alternative_index() {
                 if alt < j {
                     assert!(step.is_pass_through());
-                    assert!(step.alternative_is_immediate());
+                    // assert!(step.alternative_is_immediate());
+                    assert!(!step.alternative_is_skip());
                     // loop
                     // We do not go through loops because additional steps are not required.
                     // If we did consider loops, it would break our simple method in certain cases.
@@ -2029,8 +2047,8 @@ pub(crate) fn print_query_step(
     if step.is_last_child() {
         write!(f, ", last_child")?;
     }
-    if step.alternative_is_immediate() {
-        write!(f, ", alternative_is_immediate")?;
+    if step.is_inside_alternation() {
+        write!(f, ", is_inside_alternation")?;
     }
     if step.contains_captures() {
         write!(f, ", contains_captures")?;
@@ -2041,9 +2059,12 @@ pub(crate) fn print_query_step(
     if step.parent_pattern_guaranteed() {
         write!(f, ", parent_pattern_guaranteed")?;
     }
-    // if step.is_neg() {
-    //     write!(f, ", neg")?;
-    // }
+    if step.is_missing() {
+        write!(f, ", is_missing")?;
+    }
+    if step.alternative_is_skip() {
+        write!(f, ", alternative_is_skip")?;
+    }
     if let Some(imm) = step.immediate_pred() {
         write!(f, ", imm:{}", imm)?;
     }
@@ -2114,8 +2135,20 @@ impl From<&crate::ffi_extra::TSQueryStep> for QueryStep {
         } else {
             negated_field_list_id = x.negated_field_list_id;
         }
-        if x.alternative_is_immediate() {
-            r |= StepFlags::alternative_is_immediate;
+
+        // is_named: 1,
+        // is_immediate: 1,
+        // is_last_child: 1,
+        // is_pass_through: 1,
+        // is_dead_end: 1,
+        // is_inside_alternation: 1,
+        // contains_captures: 1,
+        // root_pattern_guaranteed: 1,
+        // parent_pattern_guaranteed: 1,
+        // is_missing: 1,
+        // alternative_is_skip: 1,
+        if x.is_inside_alternation() {
+            r |= StepFlags::is_inside_alternation;
         }
         if x.contains_captures() {
             r |= StepFlags::contains_captures;
@@ -2125,6 +2158,12 @@ impl From<&crate::ffi_extra::TSQueryStep> for QueryStep {
         }
         if x.parent_pattern_guaranteed() {
             r |= StepFlags::parent_pattern_guaranteed;
+        }
+        if x.is_missing() {
+            r |= StepFlags::is_missing;
+        }
+        if x.alternative_is_skip() {
+            r |= StepFlags::alternative_is_skip;
         }
         let bit_field = r;
         QueryStep {

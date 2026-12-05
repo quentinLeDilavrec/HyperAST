@@ -86,7 +86,7 @@ impl crate::tree_gen::parser::Node for TNode<'_> {
     }
 
     fn child_count(&self) -> usize {
-        self.0.child_count()
+        self.0.child_count() as usize
     }
 
     fn child(&self, i: usize) -> Option<Self> {

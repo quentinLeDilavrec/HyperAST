@@ -86,7 +86,8 @@ cfg_if::cfg_if! {if #[cfg(feature = "legion")] {
         type Role = Role;
 
         fn resolve_field(_lang: impl LangRef<Self::Ty>, field_id: Self::IdF) -> Self::Role {
-            let s = tree_sitter_query::language()
+            let lang = crate::language();
+            let s = lang
                 .field_name_for_id(field_id)
                 .ok_or_else(|| format!("{}", field_id))
                 .unwrap();

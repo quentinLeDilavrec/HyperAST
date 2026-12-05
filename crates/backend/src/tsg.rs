@@ -1,9 +1,10 @@
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash, time::Instant};
+use syn::token::Where;
 
 use hyperast::position::structural_pos::PersistedNode;
-use hyperast::types::{HyperAST, LendT, NodeId, RoleStore};
+use hyperast::types::{HyperAST, HyperType, LendT, NodeId, RoleStore};
 use hyperast::types::{WithPrecompQueries, WithRoles, WithSerialization, WithStats};
 use hyperast_vcs_git::{SimpleStores, preprocessed::child_at_path};
 
@@ -373,16 +374,59 @@ where
     }
 
     fn add_syntax_node(&mut self, node: <Self as NodeLending<'_>>::SNode) -> SyntaxNodeRef {
-        use tree_sitter_graph::graph::SyntaxNode;
-        let index = node.id() as SyntaxNodeID;
-        let node_ref = SyntaxNodeRef {
-            index,
-            kind: SyntaxNode::kind(&node),
-            position: node.start_position(),
-        };
-
-        self.syntax_nodes.entry(index).or_insert(node.pos.clone());
+        let node_ref = SyntaxNodeRef::new(&node);
+        self.syntax_nodes
+            .entry(node_ref.index)
+            .or_insert(node.pos.clone());
         node_ref
+    }
+
+    fn display_value<'a>(
+        &'a self,
+        value: &'a tree_sitter_graph::graph::Value,
+    ) -> impl std::fmt::Display + 'a {
+        use std::fmt;
+
+        struct DisplayValue<'a, HAST, S, N> {
+            graph: &'a Graph<HAST, S, N>,
+            value: &'a tree_sitter_graph::graph::Value,
+        }
+
+        impl<HAST: HyperAST + Copy, N: WithAttrs + Default + WithOutGoingEdges> fmt::Display
+            for DisplayValue<'_, HAST, PersistedNode<HAST::IdN, HAST::Idx>, N>
+        where
+            HAST::IdN: Copy + Hash + Debug,
+            HAST::Idx: Copy + Hash,
+            for<'t> LendT<'t, HAST>: WithSerialization + WithStats,
+            HAST::IdN: NodeId<IdN = HAST::IdN>,
+            HAST::TS: RoleStore,
+            for<'t> LendT<'t, HAST>: WithRoles + WithPrecompQueries,
+        {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.value
+                    .fmt_with(f, &|node: &SyntaxNodeRef, f: &mut fmt::Formatter<'_>| {
+                        let s = self
+                            .graph
+                            .syntax_nodes
+                            .get(&node.index)
+                            .map(|x| Node {
+                                stores: self.graph.hast,
+                                pos: x.clone(),
+                            })
+                            .unwrap();
+                        use hyperast::position::structural_pos::CursorHead;
+                        write!(
+                            f,
+                            "[syntax node {} ({}, {})]",
+                            s.stores.resolve_type(&s.pos.node()).as_static_str(),
+                            1, // TODO
+                            1, // TODO
+                        )
+                    })
+            }
+        }
+
+        DisplayValue { graph: self, value }
     }
 }
 
@@ -450,13 +494,10 @@ where
     /// The graph won't contain _every_ syntax node in the parsed syntax tree; it will only contain
     /// those nodes that are referenced at some point during the execution of the graph DSL file.
     pub fn add_syntax_node(&mut self, node: Node<HAST>) -> SyntaxNodeRef {
-        let index = node.id() as SyntaxNodeID;
-        let node_ref = SyntaxNodeRef {
-            index,
-            kind: node.kind(),
-            position: node.start_position(),
-        };
-        self.syntax_nodes.entry(index).or_insert(node.pos.clone());
+        let node_ref = SyntaxNodeRef::new(&node);
+        self.syntax_nodes
+            .entry(node_ref.index)
+            .or_insert(node.pos.clone());
         node_ref
     }
 }

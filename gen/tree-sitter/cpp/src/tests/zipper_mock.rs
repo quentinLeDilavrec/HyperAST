@@ -16,7 +16,7 @@ pub struct GlobalDataMock {
 }
 #[allow(unused)]
 pub struct AccMock {
-    kind: &'static str,
+    kind: String,
     padding_start: usize,
     begin_byte: usize,
     end_byte: usize,
@@ -141,7 +141,7 @@ impl hyperast::tree_gen::ZippedTreeGen for CppTreeGenMock {
     type TreeCursor<'b> = hyperast::tree_gen::utils_ts::TTreeCursor<'b, true>;
 
     fn init_val(&mut self, _text: &Self::Text, node: &Self::Node<'_>) -> Self::Acc {
-        let kind = node.0.kind();
+        let kind = node.0.kind().to_string();
         let begin_byte = node.start_byte();
         let end_byte = node.end_byte();
         // eprintln!(
@@ -182,7 +182,7 @@ impl hyperast::tree_gen::ZippedTreeGen for CppTreeGenMock {
         _stack: &hyperast::tree_gen::Parents<Self::Acc>,
         global: &mut Self::Global,
     ) -> <Self as hyperast::tree_gen::TreeGen>::Acc {
-        let kind = node.0.kind();
+        let kind = node.0.kind().to_string();
         let begin_byte = node.start_byte();
         let end_byte = node.end_byte();
         dbg!(end_byte);

@@ -8,7 +8,7 @@ workspace = true
 
 [dependencies]
 tree-sitter = { workspace = true }
-tree-sitter-loader = "0.26.0"
+tree-sitter-loader = "0.27.0"
 tree-sitter-query = { git = "https://github.com/tree-sitter-grammars/tree-sitter-query.git", rev = "d25e8d183f319497b8b22a2a1585975b020da722", version = "0.3.0" }
 
 tree-sitter-graph = { workspace = true, optional = true }

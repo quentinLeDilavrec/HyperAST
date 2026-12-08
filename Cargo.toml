@@ -68,7 +68,7 @@ criterion = { version = "0.6.1", features = [
 [patch.crates-io]
 tree-sitter-graph = { git = "https://github.com/quentinLeDilavrec/tree-sitter-graph", rev = "65819ca9fa9f5768172edd7909a9ca6a312991b3", version = "0.13" }
 # tree-sitter-graph = { path = "../tree-sitter-graph", optional = true }
-legion = { git = "https://github.com/quentinLeDilavrec/legion", rev = "9929c5cdd1f0b844071a00725632c7c39b6fff39" }
+legion = { git = "https://github.com/quentinLeDilavrec/legion", rev = "e9e1b860d8aa7549c4e52b6d49f9f813724eb59d" }
 # legion = { path = "../legion" }
 criterion = { git = "https://github.com/quentinLeDilavrec/criterion.rs", rev = "c5ebe3d84d1380d18674b458da4f07ab7d8ff0ff" }
 

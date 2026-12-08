@@ -574,8 +574,10 @@ pub fn language_marker(language: &tree_sitter::Language) -> u64 {
             + ((metadata.minor_version as u64) << 8)
             + metadata.patch_version as u64
     } else {
+        static H: std::sync::LazyLock<DefaultHashBuilder> =
+            std::sync::LazyLock::new(|| DefaultHashBuilder::default());
         use std::hash::Hasher;
-        let mut h = DefaultHashBuilder::new().build_hasher();
+        let mut h = H.build_hasher();
         h.write_usize(language.abi_version());
         h.write_usize(language.node_kind_count());
         for i in (0..language.node_kind_count()) {

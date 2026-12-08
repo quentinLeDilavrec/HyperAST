@@ -92,12 +92,11 @@
 
 use crate::compat::hash_map;
 
-use hash_map::DefaultHashBuilder;
-use hash_map::HashMap;
+use crate::compat::HashMap;
 
 use std::alloc::{Layout, alloc, dealloc};
 use std::any::TypeId;
-use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::ptr::NonNull;
 
 use legion::Entity;
@@ -337,12 +336,7 @@ impl Hasher for TypeIdHasher {
 
     fn write(&mut self, bytes: &[u8]) {
         debug_assert_eq!(self.hash, 0);
-
-        // This will only be called if TypeId is neither u64 nor u128, which is not anticipated.
-        // In that case we'll just fall back to using a different hash implementation.
-        let mut hasher = <DefaultHashBuilder as BuildHasher>::Hasher::default();
-        hasher.write(bytes);
-        self.hash = hasher.finish();
+        self.hash = crate::utils::hash(bytes);
     }
 
     fn finish(&self) -> u64 {

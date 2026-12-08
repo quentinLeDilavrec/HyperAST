@@ -49,7 +49,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8bfae7c152994a31dc7d99b8eeac7784a919f71d1b306f4b83217e110fd3824c"
 dependencies = [
  "accesskit",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -60,7 +60,7 @@ checksum = "692dd318ff8a7a0ffda67271c4bd10cf32249656f4e49390db0b26ca92b095f2"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "objc2 0.5.2",
  "objc2-app-kit",
  "objc2-foundation 0.2.2",
@@ -92,7 +92,7 @@ checksum = "70a042b62c9c05bf7b616f015515c17d2813f3ba89978d6f4fc369735d60700a"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "static_assertions",
  "windows 0.61.1",
  "windows-core 0.61.2",
@@ -338,7 +338,7 @@ dependencies = [
  "objc2 0.5.2",
  "objc2-app-kit",
  "objc2-foundation 0.2.2",
- "parking_lot 0.12.5",
+ "parking_lot",
  "windows-sys 0.48.0",
  "x11rb",
 ]
@@ -439,7 +439,7 @@ dependencies = [
  "arrow-schema 54.3.1",
  "chrono",
  "half",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "num",
 ]
 
@@ -455,7 +455,7 @@ dependencies = [
  "arrow-schema 55.2.0",
  "chrono",
  "half",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "num",
 ]
 
@@ -904,9 +904,9 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "atomic_refcell"
-version = "0.1.13"
+version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41e67cd8309bbd06cd603a9e693a784ac2e5d1e955f11286e355089fcab3047c"
+checksum = "21e4227379beff4205943696e6c3e0cd809bacdf3f0edd6e3dd153e2269571a4"
 
 [[package]]
 name = "atspi"
@@ -992,7 +992,7 @@ dependencies = [
  "thiserror 1.0.69",
  "tinyvec",
  "tracing",
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -1172,7 +1172,7 @@ dependencies = [
  "futures-util",
  "get-many-mut",
  "graphql_client",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "headers",
  "http 1.3.1",
  "http-body-util",
@@ -1392,6 +1392,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bit-set"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
+dependencies = [
+ "bit-vec 0.10.2",
+]
+
+[[package]]
 name = "bit-vec"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1402,6 +1411,16 @@ name = "bit-vec"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
+
+[[package]]
+name = "bit-vec"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
+dependencies = [
+ "borsh",
+ "serde",
+]
 
 [[package]]
 name = "bit_field"
@@ -1493,6 +1512,30 @@ dependencies = [
  "futures-io",
  "futures-lite",
  "piper",
+]
+
+[[package]]
+name = "borsh"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "553c5d846a6ba5150c65e3b1b8ec073bcf1abc20f9b7220de384a4443ea4e20a"
+dependencies = [
+ "borsh-derive",
+ "bytes",
+ "cfg_aliases",
+]
+
+[[package]]
+name = "borsh-derive"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12cdfe656708a01f89b451a7d36466e6fe6c414de0aa18fc54f864f6f9ca9f56"
+dependencies = [
+ "once_cell",
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1698,7 +1741,7 @@ checksum = "d38f2da7a0a2c4ccf0065be06397cc26a81f4e528be095826eee9d4adbb8c60f"
 dependencies = [
  "byteorder",
  "fnv",
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -1878,9 +1921,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8a055b1f1bf558eae4959f6dd77cf2d7d50ae1483928e60ef21ca5a24fd4321"
 dependencies = [
  "crossbeam-utils",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "lock_api",
- "parking_lot_core 0.9.12",
+ "parking_lot_core",
  "polonius-the-crab",
  "replace_with",
 ]
@@ -2299,7 +2342,7 @@ checksum = "829d955a0bb380ef178a640b91779e3987da38c9aea133b20614cfed8cdea9c6"
 dependencies = [
  "bitflags 2.10.0",
  "crossterm_winapi",
- "parking_lot 0.12.5",
+ "parking_lot",
  "rustix 0.38.44",
  "winapi",
 ]
@@ -2441,7 +2484,7 @@ dependencies = [
  "hashbrown 0.14.5",
  "lock_api",
  "once_cell",
- "parking_lot_core 0.9.12",
+ "parking_lot_core",
 ]
 
 [[package]]
@@ -2462,7 +2505,7 @@ version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bef552e6f588e446098f6ba40d89ac146c8c7b64aade83c051ee00bb5d2bc18d"
 dependencies = [
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -2678,7 +2721,7 @@ dependencies = [
  "objc2 0.5.2",
  "objc2-app-kit",
  "objc2-foundation 0.2.2",
- "parking_lot 0.12.5",
+ "parking_lot",
  "percent-encoding",
  "pollster",
  "profiling",
@@ -3106,7 +3149,7 @@ dependencies = [
  "epaint_default_fonts",
  "log",
  "nohash-hasher",
- "parking_lot 0.12.5",
+ "parking_lot",
  "profiling",
  "rayon",
  "serde",
@@ -3156,11 +3199,13 @@ checksum = "5443807d6dff69373d433ab9ef5378ad8df50ca6298caf15de6e52e24aaf54d5"
 
 [[package]]
 name = "erased-serde"
-version = "0.3.31"
+version = "0.4.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c138974f9d5e7fe373eb04df7cae98833802ae4b11c24ac7039a21d5af4b26c"
+checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
 dependencies = [
  "serde",
+ "serde_core",
+ "typeid",
 ]
 
 [[package]]
@@ -3623,9 +3668,20 @@ dependencies = [
  "cfg-if",
  "js-sys",
  "libc 0.2.191",
- "r-efi",
+ "r-efi 5.3.0",
  "wasip2",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "getrandom"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
+dependencies = [
+ "cfg-if",
+ "libc 0.2.191",
+ "r-efi 7.2.0",
 ]
 
 [[package]]
@@ -3852,35 +3908,25 @@ checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
 
 [[package]]
 name = "hashbrown"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43a3c133739dddd0d2990f9a4bdf8eb4b21ef50e4851ca85ab661199821d510e"
-dependencies = [
- "ahash 0.8.11",
- "rayon",
-]
-
-[[package]]
-name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
 dependencies = [
  "ahash 0.8.11",
  "allocator-api2",
- "rayon",
  "serde",
 ]
 
 [[package]]
 name = "hashbrown"
-version = "0.15.2"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf151400ff0baff5465007dd2f3e717f3fe502074ca563069ce3a6629d07b289"
+checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash 0.1.5",
+ "rayon",
 ]
 
 [[package]]
@@ -4293,7 +4339,7 @@ dependencies = [
  "enumset",
  "env_logger 0.11.5",
  "getrandom 0.2.15",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hecs",
  "indexmap 2.12.0",
  "lazy_static",
@@ -4340,7 +4386,7 @@ dependencies = [
  "criterion 0.6.1",
  "criterion-perf-events",
  "env_logger 0.11.5",
- "hashbrown 0.13.2",
+ "hashbrown 0.15.5",
  "hyper_diff",
  "hyperast",
  "hyperast_gen_ts_java",
@@ -4398,7 +4444,7 @@ dependencies = [
  "byteorder",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.13.2",
+ "hashbrown 0.15.5",
  "hyper_diff",
  "hyperast",
  "hyperast_gen_ts_java",
@@ -4425,7 +4471,7 @@ dependencies = [
  "bitvec",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -4446,7 +4492,7 @@ dependencies = [
  "bitvec",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -4471,7 +4517,7 @@ dependencies = [
  "criterion 0.6.1",
  "enumset",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_gen_ts_tsquery",
  "hyperast_tsquery",
@@ -4498,7 +4544,7 @@ dependencies = [
  "bitvec",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -4519,7 +4565,7 @@ dependencies = [
  "bitvec",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -4540,7 +4586,7 @@ dependencies = [
  "bitvec",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -4563,7 +4609,7 @@ dependencies = [
  "criterion 0.6.1",
  "enumset",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_gen_ts_cpp",
  "hyperast_gen_ts_xml",
@@ -4589,7 +4635,7 @@ dependencies = [
  "bitvec",
  "cfg-if",
  "env_logger 0.11.5",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -4607,7 +4653,7 @@ dependencies = [
 name = "hyperast_gen_ts_xml"
 version = "0.5.0"
 dependencies = [
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "hyperast",
  "hyperast_tsquery",
  "legion",
@@ -5067,6 +5113,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "itertools"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
+dependencies = [
+ "either",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5241,34 +5296,32 @@ checksum = "884e2677b40cc8c339eaefcb701c32ef1fd2493d71118dc0ca4b6a736c93bd67"
 [[package]]
 name = "legion"
 version = "0.4.0"
-source = "git+https://github.com/quentinLeDilavrec/legion?rev=9929c5cdd1f0b844071a00725632c7c39b6fff39#9929c5cdd1f0b844071a00725632c7c39b6fff39"
+source = "git+https://github.com/quentinLeDilavrec/legion?rev=e9e1b860d8aa7549c4e52b6d49f9f813724eb59d#e9e1b860d8aa7549c4e52b6d49f9f813724eb59d"
 dependencies = [
  "atomic_refcell",
- "bit-set 0.5.3",
- "crossbeam-channel",
- "downcast-rs",
+ "bit-set 0.11.1",
  "erased-serde",
- "itertools 0.10.5",
+ "itertools 0.15.0",
  "legion_codegen",
- "parking_lot 0.11.2",
+ "parking_lot",
  "paste",
  "rayon",
  "scoped-tls-hkt",
  "serde",
  "smallvec",
- "thiserror 1.0.69",
- "uuid 0.8.2",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
 name = "legion_codegen"
 version = "0.4.0"
-source = "git+https://github.com/quentinLeDilavrec/legion?rev=9929c5cdd1f0b844071a00725632c7c39b6fff39#9929c5cdd1f0b844071a00725632c7c39b6fff39"
+source = "git+https://github.com/quentinLeDilavrec/legion?rev=e9e1b860d8aa7549c4e52b6d49f9f813724eb59d#e9e1b860d8aa7549c4e52b6d49f9f813724eb59d"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 1.0.109",
- "thiserror 1.0.69",
+ "syn 3.0.10",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5870,7 +5923,7 @@ dependencies = [
  "cfg_aliases",
  "codespan-reporting",
  "half",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "hexf-parse",
  "indexmap 2.12.0",
  "log",
@@ -6668,37 +6721,12 @@ checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
 
 [[package]]
 name = "parking_lot"
-version = "0.11.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d17b78036a60663b797adeaee46f5c9dfebb86948d1255007a1d6be0271ff99"
-dependencies = [
- "instant",
- "lock_api",
- "parking_lot_core 0.8.6",
-]
-
-[[package]]
-name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
  "lock_api",
- "parking_lot_core 0.9.12",
-]
-
-[[package]]
-name = "parking_lot_core"
-version = "0.8.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "60a2cfe6f0ad2bfc16aefa463b497d5c7a5ecd44a23efa72aa342d90177356dc"
-dependencies = [
- "cfg-if",
- "instant",
- "libc 0.2.191",
- "redox_syscall 0.2.16",
- "smallvec",
- "winapi",
+ "parking_lot_core",
 ]
 
 [[package]]
@@ -6801,7 +6829,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455"
 dependencies = [
  "fixedbitset 0.5.7",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "indexmap 2.12.0",
  "serde",
  "serde_derive",
@@ -7082,7 +7110,7 @@ dependencies = [
  "log",
  "nix 0.26.4",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "prost 0.12.6",
  "prost-build",
  "prost-derive 0.12.6",
@@ -7208,7 +7236,7 @@ dependencies = [
  "serde_json",
  "serde_with",
  "tempfile",
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -7313,7 +7341,7 @@ dependencies = [
  "cfg-if",
  "itertools 0.10.5",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
 ]
 
 [[package]]
@@ -7389,6 +7417,12 @@ name = "r-efi"
 version = "5.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
+
+[[package]]
+name = "r-efi"
+version = "7.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "radium"
@@ -7506,9 +7540,9 @@ checksum = "60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3"
 
 [[package]]
 name = "rayon"
-version = "1.10.0"
+version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b418a60154510ca1a002a752ca9714984e21e4241e804d32555251faf8b78ffa"
+checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
 dependencies = [
  "either",
  "rayon-core",
@@ -7516,9 +7550,9 @@ dependencies = [
 
 [[package]]
 name = "rayon-core"
-version = "1.12.1"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1465873a3dfdaa8ae7cb14b4383657caab0b3e8a0aa9ae8e04b044854c8dfce2"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
@@ -7753,7 +7787,7 @@ dependencies = [
  "itertools 0.14.0",
  "nohash-hasher",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_arrow_util 0.23.2",
  "re_byte_size 0.23.2",
  "re_chunk 0.23.2",
@@ -7784,7 +7818,7 @@ dependencies = [
  "itertools 0.14.0",
  "nohash-hasher",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_arrow_util 0.24.1",
  "re_byte_size 0.24.1",
  "re_chunk 0.24.1",
@@ -7810,7 +7844,7 @@ dependencies = [
  "econtext",
  "itertools 0.14.0",
  "libc 0.2.191",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_build_info 0.23.2",
 ]
 
@@ -7825,7 +7859,7 @@ dependencies = [
  "emath 0.31.1",
  "itertools 0.14.0",
  "nohash-hasher",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_build_info 0.23.2",
  "re_byte_size 0.23.2",
  "re_chunk 0.23.2",
@@ -7854,7 +7888,7 @@ dependencies = [
  "emath 0.32.3",
  "itertools 0.14.0",
  "nohash-hasher",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_build_info 0.24.1",
  "re_byte_size 0.24.1",
  "re_chunk 0.24.1",
@@ -7967,7 +8001,7 @@ checksum = "bc5341dde79c171736a8d55bd8e58ea4b9d8793b17141d47c902d730eeb7368c"
 dependencies = [
  "anyhow",
  "crossbeam",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_build_info 0.23.2",
  "re_byte_size 0.23.2",
  "re_chunk 0.23.2",
@@ -8020,7 +8054,7 @@ dependencies = [
  "js-sys",
  "log",
  "log-once",
- "parking_lot 0.12.5",
+ "parking_lot",
  "tracing",
  "wasm-bindgen",
 ]
@@ -8036,7 +8070,7 @@ dependencies = [
  "js-sys",
  "log",
  "log-once",
- "parking_lot 0.12.5",
+ "parking_lot",
  "tracing",
  "wasm-bindgen",
 ]
@@ -8050,7 +8084,7 @@ dependencies = [
  "arrow 54.3.1",
  "bytes",
  "lz4_flex",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_build_info 0.23.2",
  "re_chunk 0.23.2",
  "re_log 0.23.2",
@@ -8075,7 +8109,7 @@ dependencies = [
  "arrow 55.2.0",
  "bytes",
  "lz4_flex",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_build_info 0.24.1",
  "re_chunk 0.24.1",
  "re_log 0.24.1",
@@ -8123,7 +8157,7 @@ dependencies = [
  "static_assertions",
  "thiserror 1.0.69",
  "typenum",
- "uuid 1.16.0",
+ "uuid",
  "web-time",
 ]
 
@@ -8159,7 +8193,7 @@ dependencies = [
  "static_assertions",
  "thiserror 1.0.69",
  "typenum",
- "uuid 1.16.0",
+ "uuid",
  "web-time",
 ]
 
@@ -8176,7 +8210,7 @@ dependencies = [
  "memory-stats",
  "nohash-hasher",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_format 0.23.2",
  "re_log 0.23.2",
  "re_tracing 0.23.2",
@@ -8258,7 +8292,7 @@ dependencies = [
  "indent",
  "itertools 0.14.0",
  "nohash-hasher",
- "parking_lot 0.12.5",
+ "parking_lot",
  "paste",
  "re_arrow_util 0.23.2",
  "re_byte_size 0.23.2",
@@ -8286,7 +8320,7 @@ dependencies = [
  "indent",
  "itertools 0.14.0",
  "nohash-hasher",
- "parking_lot 0.12.5",
+ "parking_lot",
  "paste",
  "re_arrow_util 0.24.1",
  "re_byte_size 0.24.1",
@@ -8316,7 +8350,7 @@ dependencies = [
  "libc 0.2.191",
  "nohash-hasher",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "percent-encoding",
  "re_build_info 0.23.2",
  "re_build_tools 0.23.2",
@@ -8340,7 +8374,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4edd696f576dfa2bc64b84b965c4e9fe69f0bd2288b1dd741fa80ddfaa84bae5"
 dependencies = [
  "crossbeam",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_tracing 0.23.2",
  "re_uri 0.23.2",
  "serde",
@@ -8354,7 +8388,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b7c8ec79c9dae4d36988ea59aa27468e8ce214634a688ccceb06b3f2572d4a9"
 dependencies = [
  "crossbeam",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_tracing 0.24.1",
  "re_uri 0.24.1",
  "serde",
@@ -8420,7 +8454,7 @@ dependencies = [
  "ahash 0.8.11",
  "nohash-hasher",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "serde",
  "static_assertions",
 ]
@@ -8434,7 +8468,7 @@ dependencies = [
  "ahash 0.8.11",
  "nohash-hasher",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "serde",
  "static_assertions",
 ]
@@ -8520,7 +8554,7 @@ dependencies = [
  "re_types_core 0.23.2",
  "smallvec",
  "thiserror 1.0.69",
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -8623,7 +8657,7 @@ dependencies = [
  "getrandom 0.3.4",
  "itertools 0.14.0",
  "notify",
- "parking_lot 0.12.5",
+ "parking_lot",
  "re_arrow_util 0.24.1",
  "re_build_tools 0.24.1",
  "re_entity_db 0.24.1",
@@ -8682,7 +8716,7 @@ dependencies = [
  "itertools 0.14.0",
  "js-sys",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "poll-promise",
  "re_build_info 0.23.2",
  "re_build_tools 0.23.2",
@@ -8692,15 +8726,6 @@ dependencies = [
  "thiserror 1.0.69",
  "wasm-bindgen",
  "web-sys",
-]
-
-[[package]]
-name = "redox_syscall"
-version = "0.2.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb5a58c1855b4b6819d59012155603f0b22ad30cad752600aadfcb695265519a"
-dependencies = [
- "bitflags 1.3.2",
 ]
 
 [[package]]
@@ -9170,7 +9195,7 @@ dependencies = [
  "schemars_derive",
  "serde",
  "serde_json",
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -9614,9 +9639,9 @@ dependencies = [
 
 [[package]]
 name = "smallvec"
-version = "1.15.1"
+version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 dependencies = [
  "serde",
 ]
@@ -9791,12 +9816,11 @@ dependencies = [
 
 [[package]]
 name = "string-interner"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c6a0d765f5807e98a091107bae0a56ea3799f66a5de47b2c84c94a39c09974e"
+checksum = "1a3275464d7a9f2d4cac57c89c2ef96a8524dba2864c8d6f82e3980baf136f9b"
 dependencies = [
- "cfg-if",
- "hashbrown 0.14.5",
+ "hashbrown 0.15.5",
  "serde",
 ]
 
@@ -9944,7 +9968,7 @@ dependencies = [
  "debugid",
  "memmap2",
  "stable_deref_trait",
- "uuid 1.16.0",
+ "uuid",
 ]
 
 [[package]]
@@ -10131,7 +10155,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -10402,7 +10426,7 @@ dependencies = [
  "bytes",
  "libc 0.2.191",
  "mio 1.0.3",
- "parking_lot 0.12.5",
+ "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
@@ -11062,6 +11086,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
+
+[[package]]
 name = "typenum"
 version = "1.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11202,23 +11232,13 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "uuid"
-version = "0.8.2"
+version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc5cf98d8186244414c848017f0e2676b3fcb46807f6668a97dfe67359a3c4b7"
+checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
- "getrandom 0.2.15",
- "serde",
-]
-
-[[package]]
-name = "uuid"
-version = "1.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "458f7a779bf54acc9f347480ac654f68407d3aab21269a6e3c9f922acd9e2da9"
-dependencies = [
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "js-sys",
- "serde",
+ "serde_core",
  "wasm-bindgen",
 ]
 
@@ -11629,11 +11649,11 @@ dependencies = [
  "bitflags 2.10.0",
  "cfg_aliases",
  "document-features",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "js-sys",
  "log",
  "naga",
- "parking_lot 0.12.5",
+ "parking_lot",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -11659,12 +11679,12 @@ dependencies = [
  "bitflags 2.10.0",
  "cfg_aliases",
  "document-features",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "indexmap 2.12.0",
  "log",
  "naga",
  "once_cell",
- "parking_lot 0.12.5",
+ "parking_lot",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -11706,14 +11726,14 @@ dependencies = [
  "block",
  "cfg_aliases",
  "core-graphics-types",
- "hashbrown 0.15.2",
+ "hashbrown 0.15.5",
  "libc 0.2.191",
  "libloading 0.8.6",
  "log",
  "metal",
  "naga",
  "objc",
- "parking_lot 0.12.5",
+ "parking_lot",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -12440,7 +12460,7 @@ dependencies = [
  "serde_repr",
  "tracing",
  "uds_windows",
- "uuid 1.16.0",
+ "uuid",
  "windows-sys 0.61.2",
  "winnow",
  "zbus_macros",

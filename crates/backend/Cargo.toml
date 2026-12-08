@@ -92,7 +92,7 @@ syn = { version = "2", features = ["full", "extra-traits"] }
 
 clap = { version = "3.0", features = ["derive"] }
 
-hashbrown = "0.15.2"
+hashbrown = "0.15.5"
 
 tree-sitter-graph = { workspace = true, optional = true }
 

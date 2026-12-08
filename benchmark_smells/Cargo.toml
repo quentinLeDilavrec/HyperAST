@@ -30,8 +30,8 @@ cfg-if = "1.0"
 
 num-traits = "0.2.14"
 
-rayon = "1.5.2"
-hashbrown = { version = "0.13.1", features = ["rayon"] }
+rayon = "1.12"
+hashbrown = { version = "0.15.5", features = ["rayon"] }
 byteorder = "1.4.3"
 bitvec = "1.0.1"
 md5 = "0.7.0"

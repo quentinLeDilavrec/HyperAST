@@ -3,7 +3,9 @@ use std::hash::{BuildHasher, Hash, Hasher};
 use std::str::FromStr;
 
 pub fn hash<T: ?Sized + Hash>(x: &T) -> u64 {
-    hashbrown::hash_map::DefaultHashBuilder::default().hash_one(x)
+    static H: std::sync::LazyLock<hashbrown::DefaultHashBuilder> =
+        std::sync::LazyLock::new(|| hashbrown::DefaultHashBuilder::default());
+    H.hash_one(x)
 }
 
 /// Creates the `u64` hash value for the given value using the given hash builder.

@@ -488,20 +488,22 @@ where
                 acc.simple.kind.as_static_str(),
             )
         }
+        if delayed.is_some() {
+            // The trailing bytes are part of the node (e.g., the newline ending a preprocessor directive),
+            // its byte length includes them, thus they must be its last child.
+            // Otherwise they would be counted twice by the parent.
+            let trailing = &text[cursor..end];
+            if validate_spacing(trailing) {
+                acc.push(self.make_space(global, trailing));
+            } else {
+                acc.push(self.make_error(global, trailing));
+            }
+            global.set_sum_byte_length(end);
+        }
         if start < end {
             // the condition handles the MISSINGs
             let node = self.post(|n| parent.push(n), global, text, acc);
             parent.push(node);
-        }
-        if let Some(delayed) = delayed {
-            let error = &text[cursor..end];
-            if validate_spacing(error) {
-                space!(error);
-                global.set_sum_byte_length(end);
-            } else {
-                error!(error);
-                global.set_sum_byte_length(end);
-            }
         }
         if parent.simple.children.len() > 10000 {
             let kind = parent.simple.kind;

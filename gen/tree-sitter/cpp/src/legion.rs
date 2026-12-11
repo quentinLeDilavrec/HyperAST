@@ -417,6 +417,18 @@ where
                 acc.push(self.make_space(global, $t));
             };
         }
+        // an error before the node (e.g., a line continuation `\\\n` in a preprocessor directive)
+        // is not part of the node, thus it must be added to the parent,
+        // otherwise its bytes are lost for the parent.
+        macro_rules! leading_error {
+            ($t:expr) => {
+                let local = self.make_error($t);
+                parent.push(FullNode {
+                    global: global.simple(),
+                    local,
+                })
+            };
+        }
         macro_rules! comp {
             ($a:ident < $b:ident) => {
                 $a < $b
@@ -470,7 +482,7 @@ where
             if validate(space) {
                 space!(space);
             } else {
-                error!(space);
+                leading_error!(space);
             }
         } else if comp!(padding < start < cursor < end) {
             //            |  space  | node  | error |  ...
@@ -478,7 +490,7 @@ where
             if validate(space) {
                 space!(space);
             } else {
-                error!(space);
+                leading_error!(space);
             }
             let error = &text[cursor..end];
             if validate(error) {

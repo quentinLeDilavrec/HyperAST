@@ -192,10 +192,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     MappingResult::Skipped { nodes, src, next } => {
                         // unchanged, continue from the matches
                         for m in next {
+                            check_growth(piece, src_oid, prev, &m);
                             let src = src.clone();
                             if m.start == 0 {
                                 log::warn!(
                                     "we lost precision on {} {}:{}..{}",
+                                    short(src_oid),
+                                    src.file,
+                                    src.start,
+                                    src.end
+                                );
+                                panic!();
+                            }
+                            if m.end - m.start > 1000 {
+                                log::warn!(
+                                    "we lost some precision on {} {}:{}..{}",
                                     short(src_oid),
                                     src.file,
                                     src.start,
@@ -214,6 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         // `src` is the version in `src_oid`, `m` the one in its parent
                         for m in matches {
+                            check_growth(piece, src_oid, prev, &m);
                             if m.start == 0 {
                                 log::warn!(
                                     "we lost precision on {} {}:{}..{}",
@@ -233,6 +245,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 date(git, src_oid),
                                 short(src_oid),
                             );
+                            if was_text.len() > 1000 {
+                                eprintln!("{}:{}..{}", m.file, m.start, m.end);
+                                panic!();
+                            }
                             if long_text.len() > 1000 {
                                 eprintln!("{}:{}..{}", src.file, src.start, src.end);
                                 panic!();
@@ -295,6 +311,30 @@ fn text_of(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) 
     let bytes = content.get(start..end)?;
     let s = String::from_utf8_lossy(bytes);
     Some(s.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A match much larger than what was tracked is a sign of lost precision,
+/// e.g., the match is an ancestor of what we want, or of a range resolved to a wrong node.
+fn check_growth(
+    piece: &str,
+    src_oid: Oid,
+    prev: &PieceOfCode<NodeIdentifier, u16>,
+    m: &PieceOfCode<NodeIdentifier, u16>,
+) {
+    let before = prev.end - prev.start;
+    let after = m.end - m.start;
+    if after > 4 * before + 64 {
+        println!(
+            "!!! {piece:<11} {} range grew from {before} to {after} bytes: {}:{}..{} -> {}:{}..{}",
+            short(src_oid),
+            prev.file,
+            prev.start,
+            prev.end,
+            m.file,
+            m.start,
+            m.end,
+        );
+    }
 }
 
 fn short(oid: Oid) -> String {

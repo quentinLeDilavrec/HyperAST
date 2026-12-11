@@ -90,33 +90,48 @@ where
     let mut offset = 0;
     let mut x = root;
     let mut offsets = vec![];
-    'main: loop {
+    let Some(end) = end else {
+        // first child starting at or after `start`
+        let b = stores.resolve(&x);
+        if let Some(cs) = b.children() {
+            for (y, child_id) in cs.enumerate() {
+                if offset >= start {
+                    offsets.push(y);
+                    x = child_id;
+                    break;
+                }
+                offset += stores.resolve(&child_id).try_bytes_len().unwrap_or(0);
+            }
+        }
+        return (x, offsets);
+    };
+    // Go down as long as a child covers the whole range,
+    // thus, a range exactly matching a node resolves to that node (or its deepest
+    // descendant with the same range) and not to one of its ancestors.
+    loop {
         let b = stores.resolve(&x);
         let Some(cs) = b.children() else {
             break;
         };
-        if cs.is_empty() {
-            break;
-        };
+        let mut child_offset = offset;
+        let mut found = None;
         for (y, child_id) in cs.enumerate() {
-            let b = stores.resolve(&child_id);
-            let len = b.try_bytes_len().unwrap_or(0);
-            if offset < start {
-                // not yet reached something
-            } else if let Some(end) = end
-                && offset + len <= end
-            {
-                break 'main;
-            } else if end.is_none() {
-                offsets.push(y);
-                break 'main;
-            } else {
-                offsets.push(y);
-                x = child_id;
+            let len = stores.resolve(&child_id).try_bytes_len().unwrap_or(0);
+            if child_offset > start {
                 break;
             }
-            offset += len;
+            if len > 0 && end <= child_offset + len {
+                found = Some((y, child_id, child_offset));
+                break;
+            }
+            child_offset += len;
         }
+        let Some((y, child_id, child_offset)) = found else {
+            break;
+        };
+        offsets.push(y);
+        x = child_id;
+        offset = child_offset;
     }
     (x, offsets)
 }

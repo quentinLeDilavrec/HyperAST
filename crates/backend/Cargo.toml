@@ -130,6 +130,10 @@ test-log = "0.2"
 name = "track_piece_values"
 path = "examples/track_piece_values.rs"
 
+[[tests]]
+name = "resolve_range"
+path = "tests/resolve_range.rs"
+
 [features]
 default = ["tsg"]
 # default = ["rerun", "tsg"]

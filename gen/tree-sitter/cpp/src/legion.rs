@@ -409,6 +409,14 @@ where
                 parent.push(self.make_space(global, $t));
             };
         }
+        // the trailing bytes are part of the node (e.g., the newline ending a preprocessor directive),
+        // thus the spaces must be added as the last child of the node,
+        // otherwise they are counted twice and appear before the node.
+        macro_rules! trailing_space {
+            ($t:expr) => {
+                acc.push(self.make_space(global, $t));
+            };
+        }
         macro_rules! comp {
             ($a:ident < $b:ident) => {
                 $a < $b
@@ -450,7 +458,7 @@ where
             // no space to produce
             let error = &text[cursor..end];
             if validate(error) {
-                space!(error);
+                trailing_space!(error);
                 global.set_sum_byte_length(end);
             } else {
                 error!(error);
@@ -474,7 +482,7 @@ where
             }
             let error = &text[cursor..end];
             if validate(error) {
-                space!(error);
+                trailing_space!(error);
                 global.set_sum_byte_length(end);
             } else {
                 error!(error);

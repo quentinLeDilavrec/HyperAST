@@ -8,19 +8,36 @@ use hyperast_gen_ts_cpp::TStore;
 
 const TEXT: &str = "constexpr int A = 1;\nconstexpr int B = 2;\nconstexpr int C = 3;\n";
 
-/// Parse `TEXT`, resolve `range` to a node and gives back the range of that node.
-fn resolve(range: (usize, usize)) -> (usize, usize) {
+/// Parse `text`, resolve `range` to a node and gives back the range of that node.
+fn resolve_in(text: &str, range: (usize, usize)) -> (usize, usize) {
+    let text = text;
     let mut stores = SimpleStores::<TStore>::default();
     let mut md_cache = Default::default();
     let mut tree_gen = hyperast_gen_ts_cpp::legion::CppTreeGen::new(&mut stores, &mut md_cache);
-    let tree = hyperast_gen_ts_cpp::legion::tree_sitter_parse(TEXT.as_bytes());
+    let tree = hyperast_gen_ts_cpp::legion::tree_sitter_parse(text.as_bytes());
     let root = tree_gen
-        .generate_file(b"", TEXT.as_bytes(), tree.walk())
+        .generate_file(b"", text.as_bytes(), tree.walk())
         .local
         .compressed_node;
     let (_, offsets) = resolve_range(root, range.0, Some(range.1), &stores);
     let (start, end, _) = compute_range(root, &mut offsets.into_iter(), &stores);
     (start, end)
+}
+
+fn resolve(range: (usize, usize)) -> (usize, usize) {
+    resolve_in(TEXT, range)
+}
+
+/// Preprocessor directives end with a newline that must not shift the following ranges.
+#[test]
+fn resolve_exact_node_range_after_directives() {
+    let text =
+        "#ifndef H\n#define H\n#include <a>\nconstexpr int A = 1;\nconstexpr int B = 2;\n#endif\n";
+    for s in ["constexpr int A = 1;", "constexpr int B = 2;", "B = 2"] {
+        let start = text.find(s).unwrap();
+        let range = (start, start + s.len());
+        assert_eq!(resolve_in(text, range), range, "lost precision on `{s}`");
+    }
 }
 
 fn range_of(s: &str) -> (usize, usize) {

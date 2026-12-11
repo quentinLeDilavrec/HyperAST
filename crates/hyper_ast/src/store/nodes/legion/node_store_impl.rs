@@ -371,7 +371,7 @@ impl NodeStoreInner {
         self.internal.len()
     }
     #[cfg(feature = "subtree-stats")]
-    pub fn stats(&mut self) -> &mut super::NodeStoreStats {
+    pub fn stats(&mut self) -> &mut crate::store::nodes::NodeStoreStats {
         &mut self.stats
     }
 }

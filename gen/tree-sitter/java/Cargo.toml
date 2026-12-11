@@ -92,6 +92,7 @@ impl = [
     "types",
     "hyperast/jemalloc",
     "legion",
+    "bevy",
     "hyperast/native",
     "dep:hashbrown",
     "ts",

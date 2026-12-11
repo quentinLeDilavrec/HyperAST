@@ -64,7 +64,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 default = [
     "jemalloc",
     "legion",
-    # "bevy_ecs",
+    "bevy_ecs",
     # "hecs",
     "native",
     "ts",

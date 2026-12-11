@@ -31,7 +31,7 @@ pub struct NodeStoreInner {
     count: usize,
     errors: usize,
     #[cfg(feature = "subtree-stats")]
-    stats: super::NodeStoreStats,
+    stats: crate::store::nodes::NodeStoreStats,
     // roots: HashMap<(u8, u8, u8), NodeIdentifier>,
     // dedup: Dedup,
     internal: legion::World,

@@ -18,11 +18,13 @@ mod md1;
 
 mod inner;
 
-pub use inner::{HashedNodeRef, NodeIdentifier, NodeStore, NodeStoreInner};
+pub use inner::{
+    HashedNodeRef, LangMark, NodeIdentifier, NodeStore, NodeStoreInner, PendingInsert, PreparedVacant,
+};
 
 pub use bevy_ecs::component::Component;
 
-pub use super::legion::dyn_builder;
+pub mod dyn_builder;
 pub use inner::eq_node;
 pub use inner::eq_space;
 

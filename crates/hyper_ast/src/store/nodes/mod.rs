@@ -13,6 +13,9 @@ pub mod hecs;
 #[cfg(feature = "legion")]
 pub mod legion;
 
+#[cfg(all(test, feature = "legion", feature = "bevy_ecs"))]
+mod tests;
+
 #[cfg(feature = "subtree-stats")]
 pub mod stats;
 #[cfg(feature = "subtree-stats")]

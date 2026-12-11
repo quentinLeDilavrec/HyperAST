@@ -1,78 +1,43 @@
-///! fully compress all subtrees from a Java CST
-use crate::types::JavaEnabledTypeStore;
+//! fully compress all subtrees from a Java CST
+
+use crate::types::impls::JavaEnabledTypeStore;
 use crate::{
     TNode,
     types::{TStore, Type},
 };
-// use bevy_ecs::world::EntryRef;
-use hyperast::store::{
-    defaults::LabelIdentifier,
-    nodes::{
-        EntityBuilder,
-        bevy_ecs::{Component, HashedNodeRef, dyn_builder, eq_node, eq_space},
-    },
-};
+use hyperast::store::nodes::bevy_ecs::{Component, dyn_builder, eq_node, eq_space};
+use hyperast::tree_gen::TsType as _;
 use hyperast::tree_gen::utils_ts::TTreeCursor;
 use hyperast::tree_gen::{
     self, Parents, PreResult, SubTreeMetrics, TreeGen, WithByteRange,
     parser::{Node, TreeCursor},
 };
-use hyperast::tree_gen::{
-    GlobalData as _, StatsGlobalData, TextedGlobalData, TotalBytesGlobalData as _,
-};
-use hyperast::tree_gen::{NoOpMore, RoleAcc, add_md_precomp_queries};
+use hyperast::tree_gen::{NoOpMore, RoleAcc};
+use hyperast::tree_gen::{StatsGlobalData, TextedGlobalData};
 use hyperast::{
-    cyclomatic::Mcc,
     full::FullNode,
-    hashed::{HashedNode, IndexingHashBuilder, MetaDataHashsBuilder},
-    types::{self, AnyType, NodeStoreExt, Role, TypeTrait, WithHashs, WithStats},
+    hashed::{IndexingHashBuilder, MetaDataHashsBuilder},
+    types::{self, Role},
 };
 use hyperast::{
     hashed::{self, SyntaxNodeHashs},
     nodes::Space,
     tree_gen::{
         AccIndentation, Accumulator, BasicAccumulator, Spaces, ZippedTreeGen, compute_indentation,
-        get_spacing, has_final_space,
+        get_spacing,
     },
     types::LabelStore as LabelStoreTrait,
 };
-use num::ToPrimitive;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use bevy_ecs::NodeStore;
-use hyperast::store::nodes::bevy_ecs;
+use hyperast::store::nodes::{bevy_ecs, compo};
 
 pub type SimpleStores<TS> = hyperast::store::SimpleStores<TS, NodeStore>;
 
-#[cfg(feature = "impact")]
-#[rustfmt::skip] // the file is missing, rustfmt would fail to resolve it even with the feature off
-mod reference_analysis;
-// use reference_analysis::build_ana;
-#[cfg(feature = "impact")]
-pub use reference_analysis::add_md_ref_ana;
-
-#[cfg(feature = "impact")]
-pub use crate::impact::partial_analysis::PartialAnalysis;
-#[cfg(not(feature = "impact"))]
-#[derive(Debug, Clone)]
-pub struct PartialAnalysis;
-impl PartialAnalysis {
-    pub fn init<F: FnMut(&str) -> LabelIdentifier>(
-        kind: &Type,
-        label: Option<&str>,
-        mut intern_label: F,
-    ) -> Self {
-        Self
-    }
-}
-
-// pub type EntryR<'a> = EntryRef<'a>;
-
 pub type NodeIdentifier = hyperast::store::nodes::bevy_ecs::NodeIdentifier;
-
-// pub struct HashedNodeRef<'a>(EntryRef<'a>);
 
 pub type FNode = FullNode<StatsGlobalData, Local>;
 
@@ -106,9 +71,6 @@ pub struct MD {
     metrics: SubTreeMetrics<SyntaxNodeHashs<u32>>,
     precomp_queries: PrecompQueries,
 }
-
-// Enables static reference analysis
-const ANA: bool = false;
 
 impl From<Local> for MD {
     fn from(x: Local) -> Self {
@@ -266,7 +228,7 @@ where
     type TreeCursor<'b> = TTreeCursor<'b, HIDDEN_NODES>;
 
     fn stores(&mut self) -> &mut Self::Stores {
-        &mut self.stores
+        self.stores
     }
 
     fn init_val(&mut self, text: &[u8], node: &Self::Node<'_>) -> Self::Acc {
@@ -281,7 +243,6 @@ where
             &parent_indentation,
         );
         let labeled = node.has_label();
-        let mcc = Mcc::new(&kind);
         let prepro = if More::USING {
             Some(self.more.preprocessing(kind).unwrap())
         } else {
@@ -309,8 +270,10 @@ where
         stack: &Parents<Self::Acc>,
         global: &mut Self::Global,
     ) -> PreResult<Self::Acc> {
-        let node = &cursor.node();
-        let kind = TS::obtain_type(node);
+        let node = cursor.node();
+        let Some(kind) = TS::try_obtain_type(&node) else {
+            return PreResult::Skip;
+        };
         if !should_get_hidden_nodes() {
             if kind.is_repeat() {
                 return PreResult::Ignore;
@@ -321,10 +284,16 @@ where
                 return PreResult::Ignore;
             }
         }
+        if (!HIDDEN_NODES && kind.is_hidden()) || kind.is_repeat() {
+            return PreResult::Ignore;
+        }
         if node.0.is_missing() {
             return PreResult::Skip;
         }
-        let mut acc = self.pre(text, node, stack, global);
+        if kind.is_hidden() && node.start_byte() == node.end_byte() {
+            return PreResult::Ignore;
+        }
+        let mut acc = self.pre(text, &node, stack, global);
         // TODO replace with wrapper
         if !stack
             .parent()
@@ -338,7 +307,7 @@ where
                 }
             }
         }
-        if kind == Type::StringLiteral {
+        if kind.is_leaf() {
             acc.labeled = true;
             return PreResult::SkipChildren(acc);
         }
@@ -366,7 +335,7 @@ where
             text,
             node.start_byte(),
             global.sum_byte_length(),
-            &parent_indentation,
+            parent_indentation,
         );
         let prepro = if More::USING {
             Some(self.more.preprocessing(kind).unwrap())
@@ -397,31 +366,28 @@ where
         }
     }
 
-    fn post(
+    fn _post(
         &mut self,
         parent: &mut Self::Acc,
         global: &mut Self::Global,
         text: &[u8],
         acc: Self::Acc,
-    ) -> <<Self as TreeGen>::Acc as Accumulator>::Node {
-        let spacing = get_spacing(
-            acc.padding_start,
-            acc.start_byte,
-            text,
-            parent.indentation(),
-        );
+    ) {
+        let spacing = get_spacing(acc.padding_start, acc.start_byte, text);
         if let Some(spacing) = spacing {
-            let local = self.make_spacing(spacing);
-            let id = local.compressed_node;
-            parent.push(FullNode {
-                global: global.simple(),
-                local,
-            });
-
-            if let Some(p) = &mut parent.prepro {
-                unimplemented!("for now use the legion builder if you need preprocessing scripts");
-            }
+            self.make_space(global, &spacing, parent);
         }
+        let node = self.post(|n| parent.push(n), global, text, acc);
+        parent.push(node);
+    }
+
+    fn post(
+        &mut self,
+        _acc_node: impl FnMut(<Self::Acc as Accumulator>::Node),
+        global: &mut Self::Global,
+        text: &Self::Text,
+        acc: Self::Acc,
+    ) -> <<Self as TreeGen>::Acc as Accumulator>::Node {
         let label = if acc.labeled {
             std::str::from_utf8(&text[acc.start_byte..acc.end_byte]).ok()
         } else {
@@ -431,7 +397,7 @@ where
     }
 }
 
-pub fn tree_sitter_parse(text: &[u8]) -> Result<tree_sitter::Tree, tree_sitter::Tree> {
+pub fn tree_sitter_parse(text: &[u8]) -> tree_sitter::Tree {
     hyperast::tree_gen::utils_ts::tree_sitter_parse(text, &crate::language())
 }
 
@@ -449,9 +415,7 @@ impl<'stores, 'cache, TS: JavaEnabledTypeStore, X>
     }
 }
 
-impl<'stores, 'cache, 'acc, TS, More>
-    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, true>
-{
+impl<'stores, 'cache, TS, More> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, true> {
     pub fn without_hidden_nodes(
         self,
     ) -> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, false> {
@@ -465,24 +429,7 @@ impl<'stores, 'cache, 'acc, TS, More>
     }
 }
 
-impl<'stores, 'cache, 'acc, TS: JavaEnabledTypeStore + 'static, More, const HIDDEN_NODES: bool>
-    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, HIDDEN_NODES>
-{
-    pub fn _generate_file<'b: 'stores>(
-        &mut self,
-        name: &[u8],
-        text: &'b [u8],
-        cursor: tree_sitter::TreeCursor,
-    ) -> FullNode<StatsGlobalData, Local>
-    where
-        More: tree_gen::Prepro<SimpleStores<TS>, Scope = hyperast::scripting::Acc>
-            + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
-    {
-        todo!()
-    }
-}
-
-impl<'stores, 'cache, 'acc, TS: JavaEnabledTypeStore + 'static, More>
+impl<'stores, 'cache, TS: JavaEnabledTypeStore + 'static, More>
     JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, true>
 {
     pub fn with_preprocessing(
@@ -494,13 +441,13 @@ impl<'stores, 'cache, 'acc, TS: JavaEnabledTypeStore + 'static, More>
             line_break: "\n".as_bytes().to_vec(),
             stores,
             md_cache,
-            more: more.into(),
+            more,
             _p: Default::default(),
         }
     }
 }
 
-impl<'stores, 'cache, 'acc, TS: JavaEnabledTypeStore + 'static, More, const HIDDEN_NODES: bool>
+impl<'stores, 'cache, TS: JavaEnabledTypeStore + 'static, More, const HIDDEN_NODES: bool>
     JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, HIDDEN_NODES>
 {
     pub fn with_more<M>(
@@ -511,14 +458,14 @@ impl<'stores, 'cache, 'acc, TS: JavaEnabledTypeStore + 'static, More, const HIDD
             line_break: self.line_break,
             stores: self.stores,
             md_cache: self.md_cache,
-            more: more,
+            more,
             _p: self._p,
         }
     }
 
     pub fn set_line_break(self, line_break: Vec<u8>) -> Self {
         JavaTreeGen {
-            line_break: self.line_break,
+            line_break,
             stores: self.stores,
             md_cache: self.md_cache,
             more: self.more,
@@ -537,36 +484,32 @@ where
     More: tree_gen::Prepro<SimpleStores<TS>>
         + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
 {
-    fn make_spacing(&mut self, spacing: Vec<u8>) -> Local {
+    pub(crate) fn make_space(
+        &mut self,
+        global: &<Self as TreeGen>::Global,
+        spacing: &[u8],
+        acc: &mut <Self as TreeGen>::Acc,
+    ) {
+        let full_node = FullNode {
+            global: global.simple(),
+            local: self.make_spacing(spacing),
+        };
+        self.acc(acc, full_node);
+    }
+
+    fn make_spacing(&mut self, spacing: &[u8]) -> Local {
         let kind = Type::Spaces;
         let interned_kind = TS::intern(kind);
         debug_assert_eq!(kind, TS::resolve(interned_kind));
-        let bytes_len = spacing.len();
-        let spacing = std::str::from_utf8(&spacing).unwrap();
-        let line_count = spacing
-            .matches("\n")
-            .count()
-            .to_u32()
-            .expect("too many newlines");
-        let spacing_id = self.stores.label_store.get_or_insert(spacing.to_owned());
+        let spacing = std::str::from_utf8(spacing).unwrap();
+        let line_count = tree_gen::newline_count(&Some(spacing));
+        let spacing_id = self.stores.label_store.get_or_insert(spacing);
         let hbuilder: hashed::HashesBuilder<SyntaxNodeHashs<u32>> =
             hashed::HashesBuilder::new(Default::default(), &interned_kind, &spacing, 1);
         let hsyntax = hbuilder.most_discriminating();
         let hashable = &hsyntax;
 
         let eq = eq_space(&interned_kind, &spacing_id);
-        // |x: bevy_ecs::entity::EntityRef| {
-        //     let t = x.get_component::<TS::Ty>();
-        //     if t != Ok(&interned_kind) {
-        //         return false;
-        //     }
-        //     let l = x.get_component::<LabelIdentifier>();
-        //     if l != Ok(&spacing_id) {
-        //         return false;
-        //     }
-        //     true
-        // };
-
         let insertion = self.stores.node_store.prepare_insertion(&hashable, eq);
 
         let mut hashs = hbuilder.build();
@@ -576,29 +519,18 @@ where
         let compressed_node = if let Some(id) = insertion.occupied_id() {
             id
         } else {
-            let mut vacant = insertion.vacant3();
-            // let mut dyn_builder = dyn_builder::EntityBuilder::new();
-            let dyn_builder = vacant.world();
-            dyn_builder.insert(interned_kind);
-            // dyn_builder.add(compo::BytesLen(bytes_len.try_into().unwrap()));
-            dyn_builder.insert(spacing_id);
-            dyn_builder.insert(hashs);
-            // dyn_builder.insert(BloomSize::None);
-            // if line_count != 0 {
-            //     dyn_builder.add(compo::LineCount(line_count));
-            // }
+            let mut b = dyn_builder::EntityBuilder::with_lang(crate::types::Lang);
+            b.add(interned_kind);
+            b.add(compo::BytesLen(spacing.len().try_into().unwrap()));
+            b.add(spacing_id);
+            if line_count != 0 {
+                b.add(compo::LineCount(line_count));
+            }
+            hashs.persist(&mut b);
             if More::USING {
-                todo!()
-                // let prepro = self.more.preprocessing(Type::Spaces).unwrap();
-                // let subtr = hyperast::scripting::Subtr(kind, &dyn_builder);
-                // use hyperast::scripting::Finishable;
-                // let ss = prepro
-                //     .finish_with_label(self.more.scripts(), &subtr, &spacing)
-                //     .unwrap();
-                // dyn_builder.add(ss);
+                unimplemented!("for now use the legion builder if you need preprocessing scripts");
             };
-
-            dyn_builder.id()
+            insertion.vacant().insert_built(b.build())
         };
         Local {
             compressed_node,
@@ -633,58 +565,13 @@ where
         cursor: tree_sitter::TreeCursor,
     ) -> <<Self as TreeGen>::Acc as Accumulator>::Node {
         let mut global = Global::from(TextedGlobalData::new(Default::default(), text));
-        let mut init = self.init_val(text, &TNode(cursor.node()));
-        let mut xx = TTreeCursor(cursor);
-        let mut acc = handle_file_bounds(self, text, xx, &mut global, init, Self::make_space);
-
-        let spacing = get_spacing(
-            init.padding_start,
-            init.start_byte,
-            text,
-            init.indentation(),
-        );
-        if let Some(spacing) = spacing {
-            global.down();
-            global.set_sum_byte_length(init.start_byte);
-            let local = self.make_spacing(spacing);
-            let id = local.compressed_node;
-            init.push(FullNode {
-                global: global.simple(),
-                local,
+        let init = self.init_val(text, &TNode(cursor.node()));
+        let xx = TTreeCursor(cursor);
+        let mut acc =
+            tree_gen::_handle_file_bounds(self, text, xx, &mut global, init, |slf, g, s, acc| {
+                Self::make_space(slf, g, s, acc)
             });
-            if let Some(p) = &mut init.prepro {
-                unimplemented!("for now use the legion builder if you need preprocessing scripts");
-            }
-            global.right();
-        }
-        let mut stack = init.into();
 
-        self.r#gen(text, &mut stack, &mut xx, &mut global);
-
-        let mut acc = stack.finalize();
-
-        if has_final_space(&0, global.sum_byte_length(), text) {
-            let spacing = get_spacing(
-                global.sum_byte_length(),
-                text.len(),
-                text,
-                acc.indentation(),
-            );
-            if let Some(spacing) = spacing {
-                global.right();
-                let local = self.make_spacing(spacing);
-                let id = local.compressed_node;
-                acc.push(FullNode {
-                    global: global.simple(),
-                    local,
-                });
-                if let Some(p) = &mut acc.prepro {
-                    unimplemented!(
-                        "for now use the legion builder if you need preprocessing scripts"
-                    );
-                }
-            }
-        }
         let label = Some(std::str::from_utf8(name).unwrap());
 
         use hyperast::types::HyperType;
@@ -712,21 +599,6 @@ where
 
         full_node
     }
-
-    fn build_ana(&mut self, kind: &Type) -> Option<PartialAnalysis> {
-        if !ANA {
-            return None;
-        }
-        let label_store = &mut self.stores.label_store;
-        #[cfg(feature = "impact")]
-        {
-            build_ana(kind, label_store)
-        }
-        #[cfg(not(feature = "impact"))]
-        {
-            None
-        }
-    }
 }
 
 impl<'stores, 'cache, TS, More, const HIDDEN_NODES: bool> TreeGen
@@ -743,14 +615,11 @@ where
         &mut self,
         global: &mut Self::Global,
         mut acc: Self::Acc,
-        label: Option<String>,
+        label: Option<&str>,
     ) -> <<Self as TreeGen>::Acc as Accumulator>::Node {
         let kind = acc.simple.kind;
         let interned_kind = TS::intern(kind);
-        let own_line_count = label.as_ref().map_or(0, |l| {
-            l.matches("\n").count().to_u32().expect("too many newlines")
-        });
-        let metrics = acc.metrics.finalize(&interned_kind, &label, own_line_count);
+        let metrics = acc.metrics.finalize(&interned_kind, &label);
 
         let hashable = &metrics.hashs.most_discriminating();
 
@@ -758,7 +627,7 @@ where
             // Some notable type can contain very different labels,
             // they might benefit from a particular storing (like a blob storage, even using git's object database )
             // eg. acc.simple.kind == Type::Comment and acc.simple.kind.is_literal()
-            self.stores.label_store.get_or_insert(label.as_str())
+            self.stores.label_store.get_or_insert(*label)
         });
         let eq = eq_node(&interned_kind, label_id.as_ref(), &acc.simple.children);
 
@@ -783,85 +652,45 @@ where
                 precomp_queries,
             }
         } else {
-            let metrics = metrics.map_hashs(|h| h.build());
-            // let bytes_len = compo::BytesLen(byte_len);
-            let mut vacant = insertion.vacant3();
-            // let node_store: &_ = vacant;
-            // let stores = hyperast::store::SimpleStores {
-            //     type_store: self.stores.type_store.clone(),
-            //     label_store: &self.stores.label_store,
-            //     node_store,
-            // };
-            if More::ENABLED {
-                todo!()
-                // acc.precomp_queries |=
-                //     self.more
-                //         .match_precomp_queries(stores, &acc, label.as_deref());
-            }
+            let mut metrics = metrics.map_hashs(|h| h.build());
+            metrics.line_count += tree_gen::newline_count(&label);
+            let byte_len = (acc.end_byte - acc.start_byte).try_into().unwrap();
             let children_is_empty = acc.simple.children.is_empty();
 
-            let mut dyn_builder = vacant.world();
-            // let mut dyn_builder = dyn_builder::EntityBuilder::new();
+            if More::ENABLED || More::GRAPHING || More::USING {
+                unimplemented!("for now use the legion builder if you need preprocessing scripts");
+            }
 
-            if More::ENABLED {
-                todo!()
-                // tree_gen::add_md_precomp_queries(&mut dyn_builder, acc.precomp_queries);
-            }
-            if More::GRAPHING {
-                todo!()
-                // self.more
-                //     .compute_tsg(stores, &acc, label.as_deref())
-                //     .unwrap();
-            }
+            let mut dyn_builder = dyn_builder::EntityBuilder::with_lang(crate::types::Lang);
+            dyn_builder.add(compo::BytesLen(byte_len));
 
             let current_role = Option::take(&mut acc.role.current);
-            // acc.role.add_md(&mut dyn_builder);
+            acc.role.add_md(&mut dyn_builder);
 
-            // #[cfg(feature = "subtree-stats")]
-            // vacant
-            //     .1
-            //     .1
-            //     .stats()
-            //     .add_height_dedup(metrics.height, metrics.hashs);
+            #[cfg(feature = "subtree-stats")]
+            self.stores
+                .node_store
+                .inner
+                .stats()
+                .add_height_dedup(metrics.height, metrics.hashs);
             let hashs = metrics.add_md_metrics(&mut dyn_builder, children_is_empty);
             hashs.persist(&mut dyn_builder);
 
             if acc.simple.children.len() != acc.no_space.len() {
-                let children = acc.no_space;
-                // tree_gen::add_cs_no_spaces(&mut dyn_builder, children);
+                tree_gen::add_cs_no_spaces(&mut dyn_builder, acc.no_space);
             }
 
             acc.simple
                 .add_primary(&mut dyn_builder, interned_kind, label_id);
 
-            if More::USING {
-                todo!()
-                // let subtr = hyperast::scripting::Subtr(kind, &*dyn_builder);
-                // use hyperast::scripting::Finishable;
-                // let ss = if let Some(label) = &label {
-                //     acc.prepro
-                //         .unwrap()
-                //         .finish_with_label(self.more.scripts(), &subtr, label)
-                //         .unwrap()
-                // } else {
-                //     acc.prepro
-                //         .unwrap()
-                //         .finish(self.more.scripts(), &subtr)
-                //         .unwrap()
-                // };
-                // dyn_builder.add(ss);
-            }
-
-            let compressed_node = dyn_builder.id();
-            // let compressed_node =
-            //     NodeStore::insert_built_after_prepare(vacant, dyn_builder.build());
+            let compressed_node = insertion.vacant().insert_built(dyn_builder.build());
 
             // TODO see if possible to only keep md in md_cache, but would need a generational cache I think
             self.md_cache.insert(
                 compressed_node,
                 MD {
-                    metrics: metrics.clone(),
-                    precomp_queries: acc.precomp_queries.clone(),
+                    metrics,
+                    precomp_queries: acc.precomp_queries,
                 },
             );
             Local {

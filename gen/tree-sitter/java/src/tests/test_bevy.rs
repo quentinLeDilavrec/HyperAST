@@ -26,10 +26,7 @@ fn prepare(text: &[u8]) -> (SimpleStores<TStore>, NodeIdentifier) {
     let mut md_cache = Default::default();
     let mut java_tree_gen = JavaTreeGen::new(&mut stores, &mut md_cache);
 
-    let tree = match tree_sitter_parse(text, &crate::language()) {
-        Ok(t) => t,
-        Err(t) => t,
-    };
+    let tree = tree_sitter_parse(text, &crate::language());
     println!("{}", tree.root_node().to_sexp());
     let full_node = java_tree_gen.generate_file(b"", text, tree.walk());
     (stores, full_node.local.compressed_node)
@@ -108,4 +105,57 @@ parametrized_test! { test_bij, text => {
     CASE_31,
     CASE_32,
     CASE_33,
+}
+
+/// The same source must produce the same tree in `legion` and `bevy_ecs`
+fn compare_with_legion(text: &str) {
+    use hyperast::types::{HyperAST, WithHashs, WithStats};
+    let (stores, id) = prepare(text.as_bytes());
+
+    let mut l_stores = hyperast::store::SimpleStores::<TStore>::default();
+    let mut md_cache = Default::default();
+    let mut gen_ = crate::legion_with_refs::JavaTreeGen::new(&mut l_stores, &mut md_cache);
+    let tree = crate::legion_with_refs::tree_sitter_parse(text.as_bytes());
+    let l_id = gen_
+        .generate_file(b"", text.as_bytes(), tree.walk())
+        .local
+        .compressed_node;
+
+    let sexp = hyperast::nodes::SexpSerializer::new(&stores, id).to_string();
+    let l_sexp = hyperast::nodes::SexpSerializer::new(&l_stores, l_id).to_string();
+    assert_eq!(sexp, l_sexp);
+
+    let n = stores.resolve(&id);
+    let l_n = l_stores.resolve(&l_id);
+    assert_eq!(n.size(), l_n.size());
+    assert_eq!(n.height(), l_n.height());
+    use hyperast::hashed::SyntaxNodeHashsKinds::*;
+    for k in [Struct, Label, Syntax] {
+        assert_eq!(n.hash(k), l_n.hash(k));
+    }
+}
+
+parametrized_test! { test_same_as_legion, text => {
+        compare_with_legion(text);
+    },
+    CASE_1,
+    CASE_2,
+    CASE_3,
+    CASE_4,
+    CASE_5,
+    CASE_6,
+    CASE_7,
+    CASE_8,
+    CASE_9,
+    CASE_10,
+    CASE_11,
+    CASE_12,
+    CASE_13,
+    CASE_14,
+    CASE_15,
+    CASE_16,
+    CASE_17,
+    CASE_18,
+    CASE_19,
+    CASE_20,
 }

@@ -1,7 +1,7 @@
 use std::ops::Deref;
 
+use crate::compat::DefaultHashBuilder;
 use bevy_ecs::component::Component;
-use hashbrown::hash_map::DefaultHashBuilder;
 use num::ToPrimitive as _;
 
 use crate::store::defaults::LabelIdentifier;
@@ -16,8 +16,9 @@ pub struct NodeStore {
 }
 
 #[derive(Default)]
-pub struct NodeStoreInner<W = bevy_ecs::world::World, S = nodes::NodeStoreStats> {
-    stats: S,
+pub struct NodeStoreInner<W = bevy_ecs::world::World> {
+    #[cfg(feature = "subtree-stats")]
+    stats: crate::store::nodes::NodeStoreStats,
     internal: W,
     hasher: DefaultHashBuilder, // TODO try https://github.com/ogxd/gxhash
 }
@@ -68,6 +69,7 @@ impl NodeStoreInner {
     pub fn len(&self) -> usize {
         self.internal.entities().len() as usize
     }
+    #[cfg(feature = "subtree-stats")]
     pub fn stats(&mut self) -> &mut nodes::NodeStoreStats {
         &mut self.stats
     }
@@ -120,10 +122,7 @@ impl NodeStore {
     }
 
     pub fn insert_after_prepare<T>(
-        (vacant, (hash, inner)): (
-            crate::compat::hash_map::RawVacantEntryMut<bevy_ecs::entity::Entity, (), ()>,
-            (u64, &mut NodeStoreInner),
-        ),
+        PreparedVacant(vacant, (hash, inner)): PreparedVacant<'_>,
         components: T,
     ) -> bevy_ecs::entity::Entity
     where
@@ -144,33 +143,35 @@ impl NodeStore {
         symbol
     }
 
-    /// uses the dyn builder see dyn_builder::EntityBuilder
+    /// uses the dyn builder see [`super::dyn_builder::EntityBuilder`]
     pub fn insert_built_after_prepare(
-        (vacant, (hash, inner)): (
-            crate::compat::hash_map::RawVacantEntryMut<bevy_ecs::entity::Entity, (), ()>,
-            (u64, &mut NodeStoreInner),
-        ),
+        PreparedVacant(vacant, (hash, inner)): PreparedVacant<'_>,
         components: super::dyn_builder::BuiltEntity,
     ) -> bevy_ecs::entity::Entity {
-        let (&mut symbol, _) = {
-            let symbol = inner
+        let mut e = inner.internal.spawn_empty();
+        components.apply(&mut e);
+        let symbol = e.id();
+        let hasher = |id: &bevy_ecs::entity::Entity| {
+            let node: HashedNodeRef<'_, NodeIdentifier> = inner
                 .internal
-                .spawn({
-                    todo!("need to find how to insert{:?}", components);
-                    ()
-                })
-                .id();
-            vacant.insert_with_hasher(hash, symbol, (), |id| {
-                let node: HashedNodeRef<'_, NodeIdentifier> = inner
-                    .internal
-                    .get_entity(*id)
-                    .map(|x| HashedNodeRef::new(x))
-                    .unwrap();
-
-                make_hash(&inner.hasher, &node)
-            })
+                .get_entity(*id)
+                .map(|x| HashedNodeRef::new(x))
+                .unwrap();
+            make_hash(&inner.hasher, &node)
         };
-        symbol
+        *vacant.insert_with_hasher(hash, symbol, (), hasher).0
+    }
+}
+
+/// A dedup slot that is known to be vacant, see [`PendingInsert::vacant`]
+pub struct PreparedVacant<'a>(
+    pub crate::compat::hash_map::RawVacantEntryMut<'a, bevy_ecs::entity::Entity, (), ()>,
+    pub (u64, &'a mut NodeStoreInner),
+);
+
+impl<'a> PreparedVacant<'a> {
+    pub fn insert_built(self, components: super::dyn_builder::BuiltEntity) -> bevy_ecs::entity::Entity {
+        NodeStore::insert_built_after_prepare(self, components)
     }
 }
 
@@ -182,16 +183,13 @@ pub struct PendingInsert<'a>(
 impl<'a> PendingInsert<'a> {
     pub fn occupied_id(&self) -> Option<NodeIdentifier> {
         match &self.0 {
-            hashbrown::hash_map::RawEntryMut::Occupied(occupied) => Some(occupied.key().clone()),
+            hashbrown::hash_map::RawEntryMut::Occupied(occupied) => Some(*occupied.key()),
             _ => None,
         }
     }
 
-    pub fn resolve<T>(&self, id: NodeIdentifier) -> HashedNodeRef<T> {
-        self.1
-            .1
-            .internal
-            .get_entity(id)
+    pub fn resolve<T>(&self, id: NodeIdentifier) -> HashedNodeRef<'_, T> {
+        (self.1.1.internal.get_entity(id))
             .map(|x| HashedNodeRef::new(x))
             .unwrap()
     }
@@ -199,159 +197,16 @@ impl<'a> PendingInsert<'a> {
     pub fn occupied(&'a self) -> Option<(NodeIdentifier, (u64, &'a NodeStoreInner))> {
         match &self.0 {
             hashbrown::hash_map::RawEntryMut::Occupied(occupied) => {
-                Some((occupied.key().clone(), (self.1.0, self.1.1)))
+                Some((*occupied.key(), (self.1.0, self.1.1)))
             }
             _ => None,
         }
     }
 
-    pub fn vacant(
-        self,
-    ) -> (
-        crate::compat::hash_map::RawVacantEntryMut<'a, bevy_ecs::entity::Entity, (), ()>,
-        (u64, &'a mut NodeStoreInner),
-    ) {
+    pub fn vacant(self) -> PreparedVacant<'a> {
         match self.0 {
-            hashbrown::hash_map::RawEntryMut::Vacant(occupied) => (occupied, self.1),
-            _ => panic!(),
-        }
-    }
-}
-
-impl<'a> PendingInsert<'a> {
-    pub fn vacant2(self) -> DynBuilder<'a> {
-        match self.0 {
-            hashbrown::hash_map::RawEntryMut::Vacant(vac) => DynBuilder(
-                vac,
-                (
-                    self.1.0,
-                    NodeStoreInner {
-                        internal: self.1.1.internal.spawn_empty(),
-                        stats: &mut self.1.1.stats,
-                        hasher: self.1.1.hasher.clone(),
-                    },
-                ),
-            ),
-            _ => panic!(),
-        }
-    }
-    // vacant3 where we directly insert into the map
-    // TODO bench against vacant2
-    pub fn vacant3(self) -> AltInner<'a> {
-        match self.0 {
-            hashbrown::hash_map::RawEntryMut::Vacant(vacant) => {
-                let internal = self.1.1.internal.spawn_empty();
-                let hash = self.1.0;
-                let symbol = internal.id();
-                vacant.insert_with_hasher(hash, symbol, (), |id| {
-                    let node: HashedNodeRef<'_, NodeIdentifier> = internal
-                        .world()
-                        .get_entity(*id)
-                        .map(|x| HashedNodeRef::new(x))
-                        .unwrap();
-
-                    make_hash(&self.1.1.hasher, &node)
-                });
-                NodeStoreInner {
-                    internal,
-                    stats: &mut self.1.1.stats,
-                    hasher: self.1.1.hasher.clone(),
-                }
-            }
-            _ => panic!(),
-        }
-    }
-    pub fn vacant4(self) -> bevy_ecs::world::EntityWorldMut<'a> {
-        self.vacant3().internal
-    }
-}
-
-pub struct DynBuilder<'a>(
-    crate::compat::hash_map::RawVacantEntryMut<'a, bevy_ecs::entity::Entity, (), ()>,
-    (u64, AltInner<'a>),
-);
-
-impl NodeStore {
-    // /// uses the dyn builder see dyn_builder::EntityBuilder
-    // pub fn insert_built_after_prepare2(
-    //     (vacant, (hash, inner)): (
-    //         crate::compat::hash_map::RawVacantEntryMut<bevy_ecs::entity::Entity, (), ()>,
-    //         (u64, &mut AltInner<'_>),
-    //     ),
-    //     components: super::dyn_builder::BuiltEntity,
-    // ) -> bevy_ecs::entity::Entity {
-    //     let (&mut symbol, _) = {
-    //         let symbol = inner
-    //             .internal
-    //             .spawn({
-    //                 todo!("need to find how to insert{:?}", components);
-    //                 ()
-    //             })
-    //             .id();
-    //         vacant.insert_with_hasher(hash, symbol, (), |id| {
-    //             let node: HashedNodeRef<'_, NodeIdentifier> = inner
-    //                 .internal
-    //                 .get_entity(*id)
-    //                 .map(|x| HashedNodeRef::new(x))
-    //                 .unwrap();
-
-    //             make_hash(&inner.hasher, &node)
-    //         })
-    //     };
-    //     symbol
-    // }
-}
-
-type AltInner<'a> =
-    NodeStoreInner<bevy_ecs::world::EntityWorldMut<'a>, &'a mut nodes::NodeStoreStats>;
-
-impl<'a> AltInner<'a> {
-    pub fn world(&mut self) -> &mut bevy_ecs::world::EntityWorldMut<'a> {
-        &mut self.internal
-    }
-}
-
-pub struct PendingInsert2<'a>(
-    crate::compat::hash_map::RawEntryMut<'a, bevy_ecs::entity::Entity, (), ()>,
-    (u64, &'a mut AltInner<'a>),
-);
-
-impl<'a> PendingInsert2<'a> {
-    pub fn occupied_id(&self) -> Option<NodeIdentifier> {
-        match &self.0 {
-            hashbrown::hash_map::RawEntryMut::Occupied(occupied) => Some(occupied.key().clone()),
-            _ => None,
-        }
-    }
-
-    pub fn resolve<T>(&self, id: NodeIdentifier) -> HashedNodeRef<T> {
-        self.1
-            .1
-            .internal
-            .world()
-            .get_entity(id)
-            .map(|x| HashedNodeRef::new(x))
-            .unwrap()
-    }
-
-    pub fn occupied(&'a self) -> Option<(NodeIdentifier, (u64, &'a AltInner<'a>))> {
-        match &self.0 {
-            hashbrown::hash_map::RawEntryMut::Occupied(occupied) => {
-                Some((occupied.key().clone(), (self.1.0, self.1.1)))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn vacant(
-        self,
-    ) -> (
-        crate::compat::hash_map::RawVacantEntryMut<'a, bevy_ecs::entity::Entity, (), ()>,
-        (u64, &'a mut AltInner<'a>),
-    ) {
-        match self.0 {
-            hashbrown::hash_map::RawEntryMut::Vacant(occupied) => (occupied, self.1),
-            _ => panic!(),
+            hashbrown::hash_map::RawEntryMut::Vacant(vacant) => PreparedVacant(vacant, self.1),
+            _ => panic!("only call this if occupied_id() returns None"),
         }
     }
 }
@@ -412,13 +267,13 @@ where
 
 // ------------dyn_builder---------
 
-impl super::super::EntityBuilder for bevy_ecs::world::EntityWorldMut<'_> {
+impl nodes::GatherAttrErazed for bevy_ecs::world::EntityWorldMut<'_> {
     fn add<T: nodes::Compo>(&mut self, component: T) -> &mut Self {
         self.insert(component)
     }
 }
 
-impl super::super::EntityBuilder for &mut bevy_ecs::world::EntityWorldMut<'_> {
+impl nodes::GatherAttrErazed for &mut bevy_ecs::world::EntityWorldMut<'_> {
     fn add<T: nodes::Compo>(&mut self, component: T) -> &mut Self {
         self.insert(component);
         self
@@ -437,8 +292,6 @@ pub struct HashedNodeRef<'a, T = NodeIdentifier>(
     pub(super) EntryRef<'a>,
     std::marker::PhantomData<T>,
 );
-
-impl crate::types::AAAA for NodeIdentifier {}
 
 impl crate::types::NodeId for NodeIdentifier {
     type IdN = Self;
@@ -462,7 +315,7 @@ impl<'a, T> HashedNodeRef<'a, T> {
 
 impl<Id> PartialEq for HashedNodeRef<'_, Id> {
     fn eq(&self, other: &Self) -> bool {
-        todo!()
+        self.0.id() == other.0.id()
     }
 }
 
@@ -590,10 +443,9 @@ impl<'a, Id: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::Tree
     for HashedNodeRef<'a, Id>
 {
     fn has_children(&self) -> bool {
-        todo!()
-        // self.cs()
-        //     .map(|x| !crate::types::Childrn::is_empty(&x))
-        //     .unwrap_or(false)
+        self.cs()
+            .map(|x| !crate::types::Childrn::is_empty(&x))
+            .unwrap_or(false)
     }
 
     fn has_label(&self) -> bool {
@@ -611,5 +463,120 @@ impl<'a, T> crate::types::WithHashs for HashedNodeRef<'a, T> {
         use crate::hashed::SyntaxNodeHashs;
         let compo = self.0.get_ref::<SyntaxNodeHashs<Self::HP>>().unwrap();
         crate::hashed::NodeHashs::hash(&*compo, &kind)
+    }
+}
+
+/// Language marker component.
+///
+/// Unlike legion, bevy archetypes do not preserve the insertion order of components,
+/// thus the language cannot be recovered from the first component of the layout.
+/// Every node should hold exactly one of these.
+#[derive(Component)]
+pub struct LangMark(nodes::LangId);
+
+impl LangMark {
+    pub fn of<L: 'static>() -> Self {
+        Self(nodes::LangId::new::<L>())
+    }
+}
+
+impl<Id> crate::store::nodes::PolyglotHolder for HashedNodeRef<'_, Id> {
+    fn lang_id(&self) -> crate::store::nodes::LangId {
+        let m = self
+            .0
+            .get::<LangMark>()
+            .expect("all nodes in the HyperAST should have a language marker");
+        crate::store::nodes::LangId {
+            id: m.0.id,
+            #[cfg(debug_assertions)]
+            name: m.0.name,
+        }
+    }
+}
+
+impl<T> crate::types::WithStats for HashedNodeRef<'_, T> {
+    fn size(&self) -> usize {
+        self.0
+            .get::<compo::Size>()
+            .and_then(|x| x.0.to_usize())
+            .unwrap_or(1)
+    }
+
+    fn height(&self) -> usize {
+        self.0
+            .get::<compo::Height>()
+            .and_then(|x| x.0.to_usize())
+            .unwrap_or(1)
+    }
+
+    fn line_count(&self) -> usize {
+        self.0
+            .get::<compo::LineCount>()
+            .and_then(|x| x.0.to_usize())
+            .unwrap_or(0)
+    }
+}
+
+impl<T> HashedNodeRef<'_, T> {
+    pub fn size_no_spaces(&self) -> usize {
+        self.0
+            .get::<compo::SizeNoSpaces>()
+            .and_then(|x| x.0.to_usize())
+            .unwrap_or(1)
+    }
+}
+
+impl<T> crate::types::WithSerialization for HashedNodeRef<'_, T> {
+    fn try_bytes_len(&self) -> Option<usize> {
+        self.0
+            .get::<compo::BytesLen>()
+            .map(|x| x.0.to_usize().unwrap())
+    }
+}
+
+impl<T> crate::types::WithPrecompQueries for HashedNodeRef<'_, T> {
+    fn wont_match_given_precomputed_queries(&self, needed: u16) -> bool {
+        if needed == 0 {
+            return false;
+        }
+        let Some(v) = self.0.get::<compo::Precomp<u16>>() else {
+            return self.0.get::<compo::PrecompFlag>().is_some();
+        };
+        v.0 & needed != needed
+    }
+}
+
+impl<T: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::WithRoles
+    for HashedNodeRef<'_, T>
+{
+    /// Actually `at` works as a structural offset when hidden children can hold fields.
+    fn role_at<Role: 'static + Copy + Sync + Send>(&self, at: u16) -> Option<Role> {
+        let r = &self.0.get::<compo::Roles<Role>>()?.0;
+        let ro = self.0.get::<compo::RoleOffsets>()?;
+        for (i, &ro) in ro.0.as_ref().iter().enumerate() {
+            if ro as u16 > at {
+                return None;
+            } else if ro as u16 == at {
+                return Some(r[i]);
+            }
+        }
+        None
+    }
+
+    fn role_at_and_has_later<Role: 'static + Copy + Sync + Send + PartialEq>(
+        &self,
+        at: u16,
+    ) -> Option<(Role, bool)> {
+        let r = &self.0.get::<compo::Roles<Role>>()?.0;
+        let ro = self.0.get::<compo::RoleOffsets>()?;
+        for (i, &ro) in ro.0.as_ref().iter().enumerate() {
+            if ro as u16 > at {
+                return None;
+            } else if ro as u16 == at {
+                let res = r[i];
+                return Some((res, r[i + 1..].contains(&res)));
+            }
+        }
+        None
     }
 }

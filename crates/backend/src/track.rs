@@ -257,7 +257,8 @@ pub fn track_code(
         let Some(&dst_oid) = commits.get(1) else {
             return Err(tracking.error("this commit has no parent"));
         };
-        let track_res = if tracking.file.is_none() {
+        // first iteration only knows the file and range, later ones know the path
+        let track_res = if tracking.path.is_none() {
             track_aux(&mut tracking, &repository, src_oid, dst_oid)
         } else {
             track_at_path_aux(&mut tracking, &repository, src_oid, dst_oid)
@@ -363,7 +364,7 @@ pub(crate) fn track_code_at_path_with_changes(
     Err(tracking.max_diffed_error())
 }
 
-struct Tracker {
+pub struct Tracker {
     state: SharedState,
     now: Instant,
     commit: Oid,
@@ -376,7 +377,7 @@ struct Tracker {
 }
 
 impl Tracker {
-    fn new(
+    pub fn new(
         state: &std::sync::Arc<crate::AppState>,
         now: Instant,
         query: TrackingQuery,
@@ -499,8 +500,10 @@ fn handle_tracked(
     }))
 }
 
+/// Result of tracking a piece of code between a pair of commits.
 #[derive(Debug)]
-enum MappingResult<IdN, Idx, T = PieceOfCode<IdN, Idx>> {
+pub enum MappingResult<IdN, Idx, T = PieceOfCode<IdN, Idx>> {
+    /// Tracking stopped here, e.g., a flagged change happened (or no flag was set).
     Direct {
         src: LocalPieceOfCode<IdN, Idx>,
         matches: Vec<T>,
@@ -510,6 +513,7 @@ enum MappingResult<IdN, Idx, T = PieceOfCode<IdN, Idx>> {
         fallback: T,
     },
     Error(String),
+    /// Nothing changed according to the flags, tracking can continue with `next`.
     Skipped {
         nodes: usize,
         src: LocalPieceOfCode<IdN, Idx>,
@@ -536,8 +540,7 @@ impl<IdN, Idx, T> From<Result<MappingResult<IdN, Idx, T>, String>> for MappingRe
 }
 
 // type RepoConfig = hyperast_vcs_git::processing::erased::ParametrizedCommitProcessorHandle;
-
-fn track_aux(
+pub fn track_aux(
     tracking: &mut Tracker,
     repo_handle: &ConfiguredRepo,
     src_oid: Oid,
@@ -570,7 +573,12 @@ impl Tracker {
         let file = self.file.as_ref().expect(AT_PATH_ERROR);
         let repositories = self.state.repositories.read().unwrap();
         let stores = &repositories.processor.main_stores;
-        log::debug!("tracking {}", file);
+        log::debug!(
+            "tracking {}:{}..{}",
+            file,
+            start.unwrap_or(0),
+            end.map_or(String::new(), |e| e.to_string())
+        );
         let file_node = child_at_path_tracked(stores, src_tr, file.split("/"));
         let Some((file_node, offsets_to_file)) = file_node else {
             return Err("not found".into());

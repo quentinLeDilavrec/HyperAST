@@ -126,6 +126,10 @@ jemallocator = { package = "tikv-jemallocator", version = "0.5.0" }
 reqwest = { version = "0.12.5", features = ["blocking"] }
 test-log = "0.2"
 
+[[example]]
+name = "track_piece_values"
+path = "examples/track_piece_values.rs"
+
 [features]
 default = ["tsg"]
 # default = ["rerun", "tsg"]

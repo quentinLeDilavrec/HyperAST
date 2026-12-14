@@ -9,128 +9,152 @@ use crate::types::NodeId;
 use crate::types::{Childrn, LendT};
 use crate::types::{HyperAST, HyperType, RoleStore};
 
-// pub type TypeIdentifier = Type;
-
 pub trait RefContainer {
     type Result;
     fn check<U: MySerialize + Keyed<usize>>(&self, rf: U) -> Self::Result;
 }
 
-// /// identifying data for a node in an HyperAST
-// pub struct SimpleNode1<Child, Label> {
-//     pub(crate) kind: TypeIdentifier,
-//     pub(crate) label: Option<Label>,
-//     pub(crate) children: Vec<Child>,
-// }
-
-// pub type DefaultLabelIdentifier = DefaultSymbol;
-// pub type DefaultNodeIdentifier = legion::Entity;
 pub type HashSize = u32;
+
+// region: Space
 
 #[derive(Hash, PartialEq, Eq, Copy, Clone)]
 pub enum Space {
     Space,
-    // LineBreak,
     NewLine,
     CariageReturn,
     Tabulation,
     ParentIndentation,
 }
 
-#[derive(Debug, Clone)]
+/// Short code of each variant, e.g., `Space::NewLine` is `n`.
+impl Display for Space {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Space::Space => write!(f, "s"),
+            Space::NewLine => write!(f, "n"),
+            Space::CariageReturn => write!(f, "r"),
+            Space::Tabulation => write!(f, "t"),
+            Space::ParentIndentation => write!(f, "0"),
+        }
+    }
+}
+
+impl Debug for Space {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(self, f)
+    }
+}
+
+impl Space {
+    /// Writes the actual whitespace, `p` being the indentation of the parent.
+    pub fn fmt<W: Write>(&self, w: &mut W, p: &str) -> std::fmt::Result {
+        match self {
+            Space::Space => write!(w, " "),
+            Space::NewLine => writeln!(w),
+            Space::CariageReturn => write!(w, "\r"),
+            Space::Tabulation => write!(w, "\t"),
+            Space::ParentIndentation => write!(w, "{}", p),
+        }
+    }
+
+    /// The actual whitespace, except for [`Space::ParentIndentation`] that needs a parent.
+    pub fn to_string(&self) -> &str {
+        match self {
+            Space::Space => " ",
+            Space::NewLine => "\n",
+            Space::CariageReturn => "\r",
+            Space::Tabulation => "\t",
+            Space::ParentIndentation => "0",
+        }
+    }
+}
+
+const NL: char = '\n';
+const CR: char = '\r';
+
+impl Space {
+    fn from_byte(x: u8) -> Option<Space> {
+        match x as char {
+            ' ' | '\u{000C}' => Some(Space::Space),
+            NL => Some(Space::NewLine),
+            '\t' => Some(Space::Tabulation),
+            CR => Some(Space::CariageReturn),
+            _ => None,
+        }
+    }
+
+    /// Lenient, anything that is not a known whitespace is considered as [`Space::Space`].
+    pub fn format_indentation(spaces: &[u8]) -> Vec<Space> {
+        spaces
+            .iter()
+            .map(|x| {
+                Self::from_byte(*x).unwrap_or_else(|| {
+                    log::debug!("{:?}", *x as char);
+                    log::trace!("{:?}", std::str::from_utf8(spaces));
+                    Space::Space
+                })
+            })
+            .collect()
+    }
+
+    /// Strict, `None` if there is anything else than known whitespaces.
+    pub fn try_format_indentation(spaces: &[u8]) -> Option<Vec<Space>> {
+        spaces
+            .iter()
+            .map(|x| {
+                let r = Self::from_byte(*x);
+                if r.is_none() {
+                    log::debug!("{:?}", *x as char);
+                }
+                r
+            })
+            .collect()
+    }
+
+    /// Replaces, from left to right, each non-overlapping occurrence of `indentation`
+    /// in `spaces` by a single [`Space::ParentIndentation`].
+    pub fn replace_indentation(indentation: &[Space], spaces: &[Space]) -> Vec<Space> {
+        let mut r = Vec::with_capacity(spaces.len());
+        let mut i = 0;
+        while i < spaces.len() {
+            if !indentation.is_empty() && spaces[i..].starts_with(indentation) {
+                r.push(Space::ParentIndentation);
+                i += indentation.len();
+            } else {
+                r.push(spaces[i]);
+                i += 1;
+            }
+        }
+        r
+    }
+}
+
+// endregion
+
+// region: CompressedNode
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompressedNode<NodeId, LabelId, Type> {
     Type(Type),
     Label { label: LabelId, kind: Type },
     Children2 { children: [NodeId; 2], kind: Type },
     Children { children: Box<[NodeId]>, kind: Type },
-    Spaces(LabelId), //Box<[Space]>),
+    Spaces(LabelId),
 }
-
-// pub(crate) enum SimpNode<NodeId, LabelId> {
-//     Type(Type),
-//     Label { label: LabelId, kind: Type },
-//     Children { children: Box<[NodeId]>, kind: Type },
-//     Spaces(Box<[Space]>),
-// }
-
-// mod type_baggable_nodes {
-//     use std::marker::PhantomData;
-
-//     struct Keyword<Type> {
-//         kind: Type,
-//     }
-
-//     struct UnsizedNode<Type, NodeId, LabelId> {
-//         // kind: Type,
-//         _phantom: PhantomData<*const (Type, NodeId, LabelId)>,
-//         bytes: [u8],
-//         // children: [MyUnion<LabelId,NodeId>],
-//     }
-// }
-
-// #[repr(C)]
-// union MyUnion<NodeId, LabelId> {
-//     node: std::mem::ManuallyDrop<NodeId>,
-//     label: std::mem::ManuallyDrop<LabelId>,
-// }
-
-impl<N: PartialEq, L: PartialEq, T: PartialEq> PartialEq for CompressedNode<N, L, T> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Type(l0), Self::Type(r0)) => l0 == r0,
-            (
-                Self::Label {
-                    label: l_label,
-                    kind: l_kind,
-                },
-                Self::Label {
-                    label: r_label,
-                    kind: r_kind,
-                },
-            ) => l_label == r_label && l_kind == r_kind,
-            (
-                Self::Children2 {
-                    children: l_children,
-                    kind: l_kind,
-                },
-                Self::Children2 {
-                    children: r_children,
-                    kind: r_kind,
-                },
-            ) => l_children == r_children && l_kind == r_kind,
-            (
-                Self::Children {
-                    children: l_children,
-                    kind: l_kind,
-                },
-                Self::Children {
-                    children: r_children,
-                    kind: r_kind,
-                },
-            ) => l_children == r_children && l_kind == r_kind,
-            (Self::Spaces(l0), Self::Spaces(r0)) => l0 == r0,
-            _ => false,
-        }
-    }
-}
-
-impl<N: Eq, L: Eq, T: Eq> Eq for CompressedNode<N, L, T> {}
 
 impl<N, L, T> CompressedNode<N, L, T> {
+    /// Picks the smallest variant fitting the content.
+    ///
+    /// NOTE the label is dropped if there are children.
     pub fn new(kind: T, label: Option<L>, children: Vec<N>) -> Self {
-        if children.len() > 2 {
-            Self::Children {
-                kind,
-                children: children.into_boxed_slice(),
-            }
-        } else if children.len() == 2 {
+        if children.len() == 2 {
             let mut it = children.into_iter();
             Self::Children2 {
                 kind,
                 children: [it.next().unwrap(), it.next().unwrap()],
             }
         } else if !children.is_empty() {
-            // TODO Children2 Optional child2 might be better
             Self::Children {
                 kind,
                 children: children.into_boxed_slice(),
@@ -141,9 +165,15 @@ impl<N, L, T> CompressedNode<N, L, T> {
             Self::Type(kind)
         }
     }
-}
 
-// CompressedNode
+    fn children_slice(&self) -> &[N] {
+        match self {
+            CompressedNode::Children2 { children, .. } => children,
+            CompressedNode::Children { children, .. } => children,
+            _ => &[],
+        }
+    }
+}
 
 impl<N, L, T: HyperType + Copy + Hash + Eq> crate::types::Typed for CompressedNode<N, L, T> {
     type Type = T;
@@ -163,14 +193,14 @@ impl<N, L: Eq, T> crate::types::Labeled for CompressedNode<N, L, T> {
     type Label = L;
 
     fn get_label_unchecked(&self) -> &L {
-        match self {
-            CompressedNode::Label { label, kind: _ } => label,
-            _ => panic!(),
-        }
+        self.try_get_label().expect("a node with a label")
     }
 
     fn try_get_label(&self) -> Option<&L> {
-        todo!()
+        match self {
+            CompressedNode::Label { label, kind: _ } => Some(label),
+            _ => None,
+        }
     }
 }
 
@@ -182,67 +212,25 @@ impl<'a, N: Eq + Clone + NodeId<IdN = N>, L, T> crate::types::CLending<'a, u16, 
 
 impl<N: Eq + Clone + NodeId<IdN = N>, L, T> crate::types::WithChildren for CompressedNode<N, L, T> {
     type ChildIdx = u16;
-    // type Children<'a>
-    //     = MySlice<N>
-    // where
-    //     Self: 'a;
-    // type Children<'a> = [N] where Self:'a;
 
     fn child_count(&self) -> Self::ChildIdx {
-        match self {
-            CompressedNode::Children2 {
-                children: _,
-                kind: _,
-            } => 2,
-            CompressedNode::Children { children, kind: _ } => children.len().to_u16().unwrap(),
-            _ => 0,
-        }
+        self.children_slice().len().to_u16().unwrap()
     }
 
     fn child(&self, idx: &Self::ChildIdx) -> Option<N> {
-        match self {
-            CompressedNode::Children2 { children, kind: _ } if *idx == 0 => {
-                Some(children[0].as_id().clone())
-            }
-            CompressedNode::Children2 { children, kind: _ } if *idx == 1 => {
-                Some(children[1].as_id().clone())
-            }
-            CompressedNode::Children { children, kind: _ } => {
-                Some(children[*idx as usize].as_id().clone())
-            }
-            _ => None,
-        }
+        self.children_slice().get(*idx as usize).cloned()
     }
 
     fn child_rev(&self, idx: &Self::ChildIdx) -> Option<N> {
-        match self {
-            CompressedNode::Children2 { children, kind: _ } if *idx == 1 => {
-                Some(children[0].as_id().clone())
-            }
-            CompressedNode::Children2 { children, kind: _ } if *idx == 0 => {
-                Some(children[1].as_id().clone())
-            }
-            CompressedNode::Children { children, kind: _ } => Some(
-                children[children.len() - 1 - (*idx as usize)]
-                    .as_id()
-                    .clone(),
-            ),
-            _ => None,
-        }
+        let cs = self.children_slice();
+        let i = cs.len().checked_sub(1 + *idx as usize)?;
+        cs.get(i).cloned()
     }
 
     fn children(
         &self,
     ) -> Option<crate::types::LendC<'_, Self, Self::ChildIdx, <Self::TreeId as NodeId>::IdN>> {
-        fn f<N, L, T>(x: &CompressedNode<N, L, T>) -> &[N] {
-            match x {
-                CompressedNode::Children2 { children, kind: _ } => children,
-                CompressedNode::Children { children, kind: _ } => children,
-                _ => &[],
-            }
-        }
-        // TODO check if it work, not sure
-        Some(f(self).into())
+        Some(self.children_slice().into())
     }
 }
 
@@ -269,203 +257,20 @@ where
     N::IdN: Copy,
 {
     fn has_children(&self) -> bool {
-        match self {
-            CompressedNode::Children2 {
-                children: _,
-                kind: _,
-            } => true,
-            CompressedNode::Children {
-                children: _,
-                kind: _,
-            } => true,
-            _ => false,
-        }
+        matches!(
+            self,
+            CompressedNode::Children2 { .. } | CompressedNode::Children { .. }
+        )
     }
 
     fn has_label(&self) -> bool {
-        match self {
-            CompressedNode::Label { label: _, kind: _ } => true,
-            _ => false,
-        }
+        matches!(self, CompressedNode::Label { .. })
     }
 }
 
-// impl Hash for CompressedNode {
-//     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-//         match self {
-//             CompressedNode::Type(k) => k.hash(state),
-//             CompressedNode::Label { kind, label } => {}
-//             CompressedNode::Children2 {
-//                 kind,
-//                 child1,
-//                 child2,
-//             } => {
-//                 let size = 0;
-//                 let middle_hash = 0;
+// endregion
 
-//                 let mut k = DefaultHasher::new();
-//                 kind.hash(&mut k);
-//                 state.write_u32(innerNodeHash(&(((k.finish() & 0xffff0000) >> 32) as u32), &0, &size, &middle_hash));
-//             }
-//             CompressedNode::Children { kind, children } => {
-//                 kind.hash(state);
-//                 // children.
-//             }
-//             CompressedNode::Spaces(s) => s.hash(state),
-//         }
-//     }
-// }
-
-// Spaces
-
-impl Display for Space {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Space::Space => write!(f, "s"),
-            Space::NewLine => write!(f, "n"),
-            Space::CariageReturn => write!(f, "r"),
-            Space::Tabulation => write!(f, "t"),
-            Space::ParentIndentation => write!(f, "0"),
-        }
-    }
-}
-
-impl Space {
-    pub fn fmt<W: Write>(&self, w: &mut W, p: &str) -> std::fmt::Result {
-        match self {
-            Space::Space => write!(w, " "),
-            Space::NewLine => writeln!(w),
-            Space::CariageReturn => write!(w, "\r"),
-            Space::Tabulation => write!(w, "\t"),
-            Space::ParentIndentation => write!(w, "{}", p),
-        }
-    }
-}
-
-impl Space {
-    pub fn to_string(&self) -> &str {
-        match self {
-            Space::Space => " ",
-            Space::NewLine => "\n",
-            Space::CariageReturn => "\r",
-            Space::Tabulation => "\t",
-            Space::ParentIndentation => "0",
-        }
-    }
-}
-// impl Deref for Spaces {
-
-// }
-
-impl Debug for Space {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Space::Space => write!(f, "s"),
-            Space::NewLine => write!(f, "n"),
-            Space::CariageReturn => write!(f, "r"),
-            Space::Tabulation => write!(f, "t"),
-            Space::ParentIndentation => write!(f, "0"),
-        }
-    }
-}
-const NL: char = '\n';
-const CR: char = '\r';
-impl Space {
-    pub fn format_indentation(spaces: &[u8]) -> Vec<Space> {
-        spaces
-            .iter()
-            .map(|x| match *x as char {
-                ' ' => Space::Space,
-                '\u{000C}' => Space::Space,
-                NL => Space::NewLine,
-                '\t' => Space::Tabulation,
-                CR => Space::CariageReturn,
-                x => {
-                    log::debug!("{:?}", x);
-                    // log::error!("backtrace: {}", std::backtrace::Backtrace::force_capture());
-                    log::trace!("{:?}", std::str::from_utf8(spaces));
-                    // panic!("{:?}", spaces)
-                    Space::Space
-                }
-            })
-            .collect()
-    }
-    pub fn try_format_indentation(spaces: &[u8]) -> Option<Vec<Space>> {
-        let mut err = false;
-        let r = spaces
-            .iter()
-            .map_while(|x| match *x as char {
-                ' ' => Some(Space::Space),
-                '\u{000C}' => Some(Space::Space),
-                NL => Some(Space::NewLine),
-                '\t' => Some(Space::Tabulation),
-                CR => Some(Space::CariageReturn),
-                x => {
-                    log::debug!("{:?}", x);
-                    err = true;
-                    None
-                }
-            })
-            .collect();
-        if err { None } else { Some(r) }
-    }
-    /// TODO test with nssss, n -> n
-    pub fn replace_indentation(indentation: &[Space], spaces: &[Space]) -> Vec<Space> {
-        let mut r = vec![];
-        let mut tmp = vec![];
-        let mut i = 0;
-        for x in spaces {
-            tmp.push(*x);
-            if i < indentation.len() && indentation[i] == *x {
-                i += 1;
-                if i == indentation.len() {
-                    r.push(Space::ParentIndentation);
-                    tmp.clear();
-                }
-            } else {
-                i = 0;
-                r.extend_from_slice(&tmp);
-                tmp.clear();
-            }
-        }
-        r.extend_from_slice(&tmp);
-        r
-    }
-
-    // pub(crate) fn replace_indentation(indentation: &[Spaces], spaces: &[Spaces]) -> Vec<Spaces> {
-    //     if spaces.len() < indentation.len() {
-    //         return spaces.to_vec();
-    //     }
-    //     if indentation.len() == 0 {
-    //         assert!(false);
-    //     }
-    //     let mut it = spaces.windows(indentation.len());
-    //     let mut r: Vec<Spaces> = vec![];
-    //     let mut tmp: &[Spaces] = &[];
-    //     loop {
-    //         match it.next() {
-    //             Some(x) => {
-    //                 if x == indentation {
-    //                     r.push(Spaces::ParentIndentation);
-    //                     for _ in 0..indentation.len()-1 {
-    //                         it.next();
-    //                     }
-    //                     tmp = &[];
-    //                 } else {
-    //                     if tmp.len()>0 {
-    //                         r.push(tmp[0]);
-    //                     }
-    //                     tmp = x;
-    //                 }
-    //             }
-    //             None => {
-    //                 r.extend(tmp);
-    //                 return r
-    //             },
-    //         }
-    //     }
-    // }
-}
+// region: serialization helpers
 
 pub struct IoOut<W: std::io::Write> {
     stream: W,
@@ -484,6 +289,52 @@ impl<W: std::io::Write> std::fmt::Write for IoOut<W> {
             .map_err(|_| std::fmt::Error)
     }
 }
+
+/// Escapes for JSON strings, also valid in the sexp output.
+fn escape(src: &str) -> String {
+    let mut escaped = String::with_capacity(src.len());
+    let mut utf16_buf = [0u16; 2];
+    for c in src.chars() {
+        match c {
+            ' ' => escaped += " ",
+            '\x08' => escaped += "\\b",
+            '\x0c' => escaped += "\\f",
+            '\n' => escaped += "\\n",
+            '\r' => escaped += "\\r",
+            '\t' => escaped += "\\t",
+            '"' => escaped += "\\\"",
+            '\\' => escaped += "\\\\",
+            c if c.is_ascii_graphic() => escaped.push(c),
+            c => {
+                let encoded = c.encode_utf16(&mut utf16_buf);
+                for utf16 in encoded {
+                    write!(&mut escaped, "\\u{:04X}", utf16).unwrap();
+                }
+            }
+        }
+    }
+    escaped
+}
+
+/// At most 20 chars, followed by `...` if truncated.
+fn truncate_label(s: &str) -> String {
+    match s.char_indices().nth(20) {
+        Some((i, _)) => format!("{}...", &s[..i]),
+        None => s.to_string(),
+    }
+}
+
+/// The actual whitespace of the label of a spaces node.
+fn spaces_text(label: &str) -> String {
+    Space::format_indentation(label.as_bytes())
+        .iter()
+        .map(|x| x.to_string())
+        .collect()
+}
+
+// endregion
+
+// region: SimpleSerializer
 
 // TODO replace all SimpleSerializer variants with meta-queries (introduced to serialize TreeSitter queries)
 
@@ -556,6 +407,24 @@ where
         self.serialize(&self.root, f)
     }
 }
+
+/// One line per node: indentation, node description, padding and the path to the node,
+/// the path being the offsets from the root.
+fn write_line_with_path(
+    out: &mut std::fmt::Formatter<'_>,
+    depth: usize,
+    node_info: impl std::fmt::Display,
+    path: &[usize],
+) -> std::fmt::Result {
+    /// Column where paths start, unless the line is already longer.
+    const PATH_COLUMN: usize = 50;
+    let mut line = format!("{}{}", "  ".repeat(depth), node_info);
+    let padding = PATH_COLUMN.saturating_sub(line.chars().count());
+    line.extend(std::iter::repeat_n(' ', padding));
+    let path = path.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    writeln!(out, "{}{}", line, path.join("."))
+}
+
 impl<HAST, const TY: bool, const LABELS: bool, const IDS: bool, const SPC: bool>
     SimpleSerializer<'_, HAST::IdN, HAST, TY, LABELS, IDS, SPC, false>
 where
@@ -563,8 +432,7 @@ where
     HAST::IdN: std::fmt::Debug,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    // Based on the original serialize method (found below)
-    // In this context "path" is the path through the tree.
+    /// Spaces are not printed, but they are counted in paths.
     fn serialize(
         &self,
         id: &HAST::IdN,
@@ -575,187 +443,31 @@ where
         use crate::types::{LabelStore, Labeled, NodeStore, WithChildren};
         let node = self.stores.node_store().resolve(id);
         let kind = self.stores.resolve_type(id);
-        let label = node.try_get_label();
-        let children = node.children();
-
-        fn print_line_with_path(
-            out: &mut std::fmt::Formatter<'_>,
-            depth: usize,
-            node_info: impl std::fmt::Display,
-            path: &[usize],
-        ) -> std::fmt::Result {
-            let mut line = String::new();
-
-            for _ in 0..depth {
-                //indent the left side
-                write!(line, "  ")?;
-            }
-
-            write!(line, "{}", node_info)?; // Write the node
-
-            // Add padding till we reach the hard coded padding depth
-            // If we go over the padding we just paste it directly
-            let padding = 50usize.saturating_sub(line.len());
-            for _ in 0..padding {
-                line.push(' ');
-            }
-
-            // add the 'path' to the line, this keeps track which path we took trough the tree to get here
-            if !path.is_empty() {
-                writeln!(
-                    line,
-                    "{}",
-                    path.iter()
-                        .map(|x| x.to_string())
-                        .collect::<Vec<_>>()
-                        .join(".")
-                )?;
-            } else {
-                writeln!(line)?;
-            }
-
-            out.write_str(&line)
-        }
-
         if kind.is_spaces() {
-            return Ok(()); // I don't care about the space nodes, we don't print them.
+            return Ok(());
         }
+        let label = node.try_get_label().filter(|_| LABELS);
+        let children = node.children().filter(|c| !c.is_empty());
 
-        match (label, children) {
-            (None, None) => {
-                print_line_with_path(out, depth, format!("({})", kind), path)?;
-            }
-
-            (Some(label), None) => {
+        let info = match label {
+            Some(label) => {
                 let s = self.stores.label_store().resolve(label);
-                let short = if s.len() > 20 {
-                    format!("{}...", &s[..20])
-                } else {
-                    String::from(s)
-                };
-                print_line_with_path(out, depth, format!("({}='{}')", kind, short), path)?;
+                format!("({}='{}')", kind, truncate_label(s))
             }
+            None => format!("({})", kind),
+        };
+        write_line_with_path(out, depth, info, path)?;
 
-            (_, Some(children)) => {
-                let mut node_info = format!("({}", kind);
-                if let Some(label) = label {
-                    if LABELS {
-                        let s = self.stores.label_store().resolve(label);
-                        let spaces = Space::format_indentation(s.as_bytes())
-                            .iter()
-                            .map(|sp| sp.to_string())
-                            .collect::<Vec<_>>()
-                            .join("");
-                        node_info = format!("{} [{}]", node_info, spaces);
-                    }
-                }
-                node_info.push(')');
-                print_line_with_path(out, depth, node_info, path)?;
-
-                // Handle all the children
-                for (i, child) in children.enumerate() {
-                    path.push(i);
-                    self.serialize(&child, out, depth + 1, path)?;
-                    path.pop();
-                }
+        if let Some(children) = children {
+            for (i, child) in children.enumerate() {
+                path.push(i);
+                self.serialize(&child, out, depth + 1, path)?;
+                path.pop();
             }
         }
-
         Ok(())
     }
 }
-
-// // Implementation By Quentin
-// impl<'store, HAST, const TY: bool, const LABELS: bool, const IDS: bool, const SPC: bool>
-//     SimpleSerializer<'store, HAST::IdN, HAST, TY, LABELS, IDS, SPC, false>
-// where
-//     HAST: HyperAST,
-//     HAST::IdN: std::fmt::Debug,
-//     HAST::IdN: NodeId<IdN=HAST::IdN>,
-// {
-//     fn serialize(
-//         &self,
-//         id: &HAST::IdN,
-//         out: &mut std::fmt::Formatter<'_>,
-//     ) -> Result<(), std::fmt::Error> {
-//         use crate::types::LabelStore;
-//         use crate::types::Labeled;
-//         use crate::types::NodeStore;
-//         use crate::types::WithChildren;
-//         let b = self.stores.node_store().resolve(&id);
-//         // let kind = (self.stores.type_store(), b);
-//         let kind = self.stores.resolve_type(id);
-//         let label = b.try_get_label();
-//         let children = b.children();
-//
-//         if kind.is_spaces() {
-//             if SPC {
-//                 let s = self.stores.label_store().resolve(&label.unwrap());
-//                 let b: String = Space::format_indentation(s.as_bytes())
-//                     .iter()
-//                     .map(|x| x.to_string())
-//                     .collect();
-//                 write!(out, "(")?;
-//                 if IDS { write!(out, "{:?}", id) } else { Ok(()) }
-//                     .and_then(|x| if TY { write!(out, "_",) } else { Ok(x) })?;
-//                 if LABELS {
-//                     write!(out, " {:?}", Space::format_indentation(b.as_bytes()))?;
-//                 }
-//                 write!(out, ")")?;
-//             }
-//             return Ok(());
-//         }
-//
-//         let w_kind = |out: &mut std::fmt::Formatter<'_>| {
-//             if IDS { write!(out, "{:?}", id) } else { Ok(()) }.and_then(|x| {
-//                 if TY {
-//                     write!(out, "{}", kind.to_string())
-//                 } else {
-//                     Ok(x)
-//                 }
-//             })
-//         };
-//
-//         match (label, children) {
-//             (None, None) => {
-//                 w_kind(out)?;
-//             }
-//             (label, Some(children)) => {
-//                 if let Some(label) = label {
-//                     let s = self.stores.label_store().resolve(label);
-//                     if LABELS {
-//                         write!(out, " {:?}", Space::format_indentation(s.as_bytes()))?;
-//                     }
-//                 }
-//                 if !children.is_empty() {
-//                     let it = children;
-//                     write!(out, "(")?;
-//                     w_kind(out)?;
-//                     for id in it {
-//                         write!(out, " ")?;
-//                         self.serialize(&id, out)?;
-//                     }
-//                     write!(out, ")")?;
-//                 }
-//             }
-//             (Some(label), None) => {
-//                 write!(out, "(")?;
-//                 w_kind(out)?;
-//                 if LABELS {
-//                     let s = self.stores.label_store().resolve(label);
-//                     if s.len() > 20 {
-//                         let short = &s.char_indices().nth(20).map_or(s, |(i, _)| &s[..i]);
-//                         write!(out, "='{short}...'")?;
-//                     } else {
-//                         write!(out, "='{}'", s)?;
-//                     }
-//                 }
-//                 write!(out, ")")?;
-//             }
-//         }
-//         return Ok(());
-//     }
-// }
 
 impl<HAST, const TY: bool, const LABELS: bool, const IDS: bool, const SPC: bool>
     SimpleSerializer<'_, HAST::IdN, HAST, TY, LABELS, IDS, SPC, true>
@@ -767,7 +479,6 @@ where
     for<'t> LendT<'t, HAST>: crate::types::WithRoles,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    // pub fn tree_syntax_with_ids(
     fn serialize(
         &self,
         id: &HAST::IdN,
@@ -778,10 +489,9 @@ where
         use crate::types::NodeStore;
         use crate::types::WithChildren;
         let b = self.stores.node_store().resolve(id);
-        // let kind = (self.stores.type_store(), b);
         let kind = self.stores.resolve_type(id);
         let label = b.try_get_label();
-        let children = b.children();
+        let children = b.children().filter(|c| !c.is_empty());
 
         if kind.is_spaces() {
             if SPC {
@@ -817,34 +527,26 @@ where
                         write!(out, " {:?}", Space::format_indentation(s.as_bytes()))?;
                     }
                 }
-                if !children.is_empty() {
-                    let it = children;
-                    write!(out, "(")?;
-                    w_kind(out)?;
-                    let mut i = num::zero();
-                    for id in it {
-                        use crate::types::WithRoles;
-                        if let Some(r) = b.role_at::<<HAST::TS as RoleStore>::Role>(i) {
-                            write!(out, " {}:", r)?;
-                        }
-                        write!(out, " ")?;
-                        self.serialize(&id, out)?;
-                        i += num::one();
+                write!(out, "(")?;
+                w_kind(out)?;
+                let mut i = num::zero();
+                for id in children {
+                    use crate::types::WithRoles;
+                    if let Some(r) = b.role_at::<<HAST::TS as RoleStore>::Role>(i) {
+                        write!(out, " {}:", r)?;
                     }
-                    write!(out, ")")?;
+                    write!(out, " ")?;
+                    self.serialize(&id, out)?;
+                    i += num::one();
                 }
+                write!(out, ")")?;
             }
             (Some(label), None) => {
                 write!(out, "(")?;
                 w_kind(out)?;
                 if LABELS {
                     let s = self.stores.label_store().resolve(label);
-                    if s.len() > 20 {
-                        let short = &s.char_indices().nth(20).map_or(s, |(i, _)| &s[..i]);
-                        write!(out, "='{short}...'")?;
-                    } else {
-                        write!(out, "='{}'", s)?;
-                    }
+                    write!(out, "='{}'", truncate_label(s))?;
                 }
                 write!(out, ")")?;
             }
@@ -853,30 +555,9 @@ where
     }
 }
 
-fn escape(src: &str) -> String {
-    let mut escaped = String::with_capacity(src.len());
-    let mut utf16_buf = [0u16; 2];
-    for c in src.chars() {
-        match c {
-            ' ' => escaped += " ",
-            '\x08' => escaped += "\\b",
-            '\x0c' => escaped += "\\f",
-            '\n' => escaped += "\\n",
-            '\r' => escaped += "\\r",
-            '\t' => escaped += "\\t",
-            '"' => escaped += "\\\"",
-            '\\' => escaped += "\\\\",
-            c if c.is_ascii_graphic() => escaped.push(c),
-            c => {
-                let encoded = c.encode_utf16(&mut utf16_buf);
-                for utf16 in encoded {
-                    write!(&mut escaped, "\\u{:04X}", utf16).unwrap();
-                }
-            }
-        }
-    }
-    escaped
-}
+// endregion
+
+// region: Text and Json serializers
 
 pub struct Json;
 pub struct Text;
@@ -887,14 +568,114 @@ impl Format for Json {}
 impl Format for Text {}
 impl Format for Sexp {}
 
+/// Writes back the code of a subtree.
+///
+/// Spaces nodes are written if `with_spaces`, nodes without children and label are written as their kind.
+fn write_text<IdN, HAST>(
+    stores: &HAST,
+    id: &IdN,
+    with_spaces: bool,
+    out: &mut dyn Write,
+) -> std::fmt::Result
+where
+    IdN: NodeId<IdN = IdN>,
+    HAST: HyperAST<IdN = IdN>,
+{
+    use crate::types::LabelStore;
+    use crate::types::Labeled;
+    use crate::types::WithChildren;
+    let node = stores.resolve(id);
+    let kind = stores.resolve_type(id);
+    let label = node.try_get_label();
+
+    if kind.is_spaces() {
+        if let (true, Some(label)) = (with_spaces, label) {
+            out.write_str(&spaces_text(stores.label_store().resolve(label)))?;
+        }
+        return Ok(());
+    }
+
+    match (label, node.children().filter(|c| !c.is_empty())) {
+        (_, Some(children)) => {
+            for id in children.iter_children() {
+                write_text(stores, &id, with_spaces, out)?;
+            }
+            Ok(())
+        }
+        (Some(label), None) => out.write_str(stores.label_store().resolve(label)),
+        (None, None) => out.write_str(&kind.to_string()),
+    }
+}
+
+/// Writes a subtree as JSON, `{"kind":..,"label":..,"children":[..]}`,
+/// nodes without children and label are written as the string of their kind.
+///
+/// Spaces nodes are written as `{"kind":"spaces","label":..}` if `SPC`, skipped otherwise.
+fn write_json<IdN, HAST, const SPC: bool>(
+    stores: &HAST,
+    id: &IdN,
+    out: &mut dyn Write,
+) -> std::fmt::Result
+where
+    IdN: NodeId<IdN = IdN>,
+    HAST: HyperAST<IdN = IdN>,
+{
+    use crate::types::LabelStore;
+    use crate::types::Labeled;
+    use crate::types::WithChildren;
+    let node = stores.resolve(id);
+    let kind = stores.resolve_type(id);
+    let label = node.try_get_label();
+
+    if kind.is_spaces() {
+        if SPC {
+            let text = label.map_or(String::new(), |l| {
+                spaces_text(stores.label_store().resolve(l))
+            });
+            write!(
+                out,
+                "{{\"kind\":\"spaces\",\"label\":\"{}\"}}",
+                escape(&text)
+            )?;
+        }
+        return Ok(());
+    }
+
+    let kind = escape(&kind.to_string());
+    let children = node.children().filter(|c| !c.is_empty());
+    if label.is_none() && children.is_none() {
+        return write!(out, "\"{}\"", kind);
+    }
+    write!(out, "{{\"kind\":\"{}\"", kind)?;
+    if let Some(label) = label {
+        let s = stores.label_store().resolve(label);
+        write!(out, ",\"label\":\"{}\"", escape(s))?;
+    }
+    if let Some(children) = children {
+        out.write_str(",\"children\":[")?;
+        let mut first = true;
+        for id in children.iter_children() {
+            if !SPC && stores.resolve_type(&id).is_spaces() {
+                continue;
+            }
+            if !std::mem::take(&mut first) {
+                out.write_str(",")?;
+            }
+            write_json::<_, _, SPC>(stores, &id, out)?;
+        }
+        out.write_str("]")?;
+    }
+    out.write_str("}")
+}
+
 pub type JsonSerializer<'a, 'b, IdN, HAST, const SPC: bool> =
     IndentedSerializer<'a, 'b, IdN, HAST, Json, SPC>;
 pub type TextSerializer<'a, 'b, IdN, HAST> = IndentedSerializer<'a, 'b, IdN, HAST, Text, true>;
 
+/// Borrows the stores, see [`IndentedSerializer2`] to own them (or any other handle).
 pub struct IndentedSerializer<'hast, 'a, IdN, HAST, Fmt: Format = Text, const SPC: bool = false> {
     stores: &'a HAST,
     root: IdN,
-    root_indent: &'static str,
     phantom: PhantomData<(&'hast (), Fmt)>,
 }
 
@@ -903,7 +684,6 @@ impl<'b, IdN, HAST, Fmt: Format, const SPC: bool> IndentedSerializer<'_, 'b, IdN
         Self {
             stores,
             root,
-            root_indent: "\n",
             phantom: PhantomData,
         }
     }
@@ -915,10 +695,7 @@ where
     HAST: HyperAST<IdN = IdN>,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.serialize(&self.root, self.root_indent, f) {
-            Err(IndentedAlt::FmtError) => Err(std::fmt::Error),
-            _ => Ok(()),
-        }
+        write_text(self.stores, &self.root, true, f)
     }
 }
 
@@ -928,173 +705,7 @@ where
     HAST: HyperAST<IdN = IdN>,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.serialize(&self.root, self.root_indent, f) {
-            Err(IndentedAlt::FmtError) => Err(std::fmt::Error),
-            _ => Ok(()),
-        }
-    }
-}
-
-impl<IdN, HAST, const SPC: bool> IndentedSerializer<'_, '_, IdN, HAST, Text, SPC>
-where
-    IdN: NodeId<IdN = IdN>,
-    HAST: HyperAST<IdN = IdN>,
-{
-    fn serialize(
-        &self,
-        id: &IdN,
-        parent_indent: &str,
-        out: &mut std::fmt::Formatter<'_>,
-    ) -> Result<String, IndentedAlt> {
-        use crate::types::LabelStore;
-        use crate::types::Labeled;
-        use crate::types::WithChildren;
-        let b = self.stores.resolve(id);
-        let kind = self.stores.resolve_type(id);
-        let label = b.try_get_label();
-        let children = b.children();
-
-        if kind.is_spaces() {
-            let indent = if let Some(label) = label {
-                let s = self.stores.label_store().resolve(label);
-                let b: String = Space::format_indentation(s.as_bytes())
-                    .iter()
-                    .map(|x| x.to_string())
-                    .collect();
-                out.write_str(&b)?;
-                if b.contains("\n") {
-                    b
-                } else {
-                    parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned()
-                }
-            } else {
-                parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned()
-            };
-            return Ok(indent);
-        }
-
-        match (label, children) {
-            (None, None) => {
-                out.write_str(&kind.to_string())?;
-                Err(IndentedAlt::NoIndent)
-            }
-            (_, Some(children)) => {
-                if !children.is_empty() {
-                    let mut it = children;
-                    let op = |alt| {
-                        if alt == IndentedAlt::NoIndent {
-                            Ok(parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned())
-                        } else {
-                            Err(alt)
-                        }
-                    };
-                    let mut ind = self
-                        .serialize(&it.next().unwrap(), parent_indent, out)
-                        .or_else(op)?;
-                    for id in it {
-                        ind = self.serialize(&id, &ind, out).or_else(op)?;
-                    }
-                }
-                Err(IndentedAlt::NoIndent)
-            }
-            (Some(label), None) => {
-                let s = self.stores.label_store().resolve(label);
-                out.write_str(s)?;
-                Err(IndentedAlt::NoIndent)
-            }
-        }
-    }
-}
-impl<IdN, HAST, const SPC: bool> IndentedSerializer<'_, '_, IdN, HAST, Json, SPC>
-where
-    IdN: NodeId<IdN = IdN>,
-    HAST: HyperAST<IdN = IdN>,
-{
-    fn serialize(
-        &self,
-        id: &IdN,
-        parent_indent: &str,
-        out: &mut std::fmt::Formatter<'_>,
-    ) -> Result<String, IndentedAlt> {
-        use crate::types::LabelStore;
-        use crate::types::Labeled;
-        use crate::types::WithChildren;
-        let b = self.stores.resolve(id);
-        // let kind = (self.stores.type_store(), b);
-        let kind = self.stores.resolve_type(id);
-        let label = b.try_get_label();
-        let children = b.children();
-
-        if kind.is_spaces() {
-            let s = self.stores.label_store().resolve(label.unwrap());
-            let b:String = //s; //String::new();
-                Space::format_indentation(s.as_bytes())
-                    .iter()
-                    .map(|x| x.to_string())
-                    .collect();
-            if SPC {
-                // let a = &*s;
-                // a.iter()
-                //     .for_each(|a| Space::fmt(a, &mut b, parent_indent).unwrap());
-                out.write_str("{\"kind\":\"")?;
-                // out.write_str(&kind.to_string())?;
-                out.write_str("spaces")?;
-                out.write_str("\",\"label\":\"")?;
-                out.write_str(&escape(&b))?;
-                out.write_str("\"}")?;
-            }
-            return Ok(if b.contains("\n") {
-                b
-            } else {
-                parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned()
-            });
-        }
-
-        match (label, children) {
-            (None, None) => {
-                out.write_str("\"")?;
-                out.write_str(&escape(&kind.to_string()))?;
-                out.write_str("\"")?;
-                Err(IndentedAlt::NoIndent)
-            }
-            (label, Some(children)) => {
-                out.write_str("{\"kind\":\"")?;
-                out.write_str(&escape(&kind.to_string()))?;
-                if let Some(label) = label {
-                    out.write_str("\",\"label\":\"")?;
-                    let s = self.stores.label_store().resolve(label);
-                    out.write_str(&escape(s))?;
-                }
-                if !children.is_empty() {
-                    out.write_str("\",\"children\":[")?;
-                    let mut it = children.iter_children();
-                    let mut ind = self
-                        .serialize(&it.next().unwrap(), parent_indent, out)
-                        .unwrap_or(
-                            parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned(),
-                        );
-                    for id in it {
-                        out.write_str(",")?;
-                        ind = self.serialize(&id, &ind, out).unwrap_or(
-                            parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned(),
-                        );
-                    }
-                    out.write_str("]}")?;
-                } else {
-                    out.write_str("\"}")?;
-                }
-                Err(IndentedAlt::NoIndent)
-            }
-            (Some(label), None) => {
-                out.write_str("{\"kind\":\"")?;
-                out.write_str(&escape(&kind.to_string()))?;
-                out.write_str("\",\"label\":\"")?;
-                let s = self.stores.label_store().resolve(label);
-                out.write_str(&escape(s))?;
-                out.write_str("\"}")?;
-                Err(IndentedAlt::NoIndent)
-            }
-        }
+        write_json::<_, _, SPC>(self.stores, &self.root, f)
     }
 }
 
@@ -1102,10 +713,11 @@ pub type JsonSerializer2<'a, IdN, HAST, const SPC: bool> =
     IndentedSerializer2<'a, IdN, HAST, Json, SPC>;
 pub type TextSerializer2<'a, IdN, HAST> = IndentedSerializer2<'a, IdN, HAST, Text, true>;
 
+/// Owns the stores handle (e.g., a reference or a wrapper),
+/// same as [`IndentedSerializer`] otherwise.
 pub struct IndentedSerializer2<'hast, IdN, HAST, Fmt: Format = Text, const SPC: bool = false> {
     stores: HAST,
     root: IdN,
-    root_indent: &'static str,
     phantom: PhantomData<(&'hast (), Fmt)>,
 }
 
@@ -1114,7 +726,6 @@ impl<IdN, HAST, Fmt: Format, const SPC: bool> IndentedSerializer2<'_, IdN, HAST,
         Self {
             stores,
             root,
-            root_indent: "\n",
             phantom: PhantomData,
         }
     }
@@ -1126,10 +737,7 @@ where
     HAST: HyperAST<IdN = IdN>,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.serialize(&self.root, self.root_indent, f) {
-            Err(IndentedAlt::FmtError) => Err(std::fmt::Error),
-            _ => Ok(()),
-        }
+        write_text(&self.stores, &self.root, true, f)
     }
 }
 
@@ -1139,177 +747,12 @@ where
     HAST: HyperAST<IdN = IdN>,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.serialize(&self.root, self.root_indent, f) {
-            Err(IndentedAlt::FmtError) => Err(std::fmt::Error),
-            _ => Ok(()),
-        }
+        write_json::<_, _, SPC>(&self.stores, &self.root, f)
     }
 }
 
-impl<IdN, HAST, const SPC: bool> IndentedSerializer2<'_, IdN, HAST, Text, SPC>
-where
-    IdN: NodeId<IdN = IdN>,
-    HAST: HyperAST<IdN = IdN>,
-{
-    fn serialize(
-        &self,
-        id: &IdN,
-        parent_indent: &str,
-        out: &mut std::fmt::Formatter<'_>,
-    ) -> Result<String, IndentedAlt> {
-        use crate::types::LabelStore;
-        use crate::types::Labeled;
-        use crate::types::WithChildren;
-        let b = self.stores.resolve(id);
-        // let kind = (self.stores.type_store(), b);
-        let kind = self.stores.resolve_type(id);
-        let label = b.try_get_label();
-        let children = b.children();
-
-        if kind.is_spaces() {
-            let indent = if let Some(label) = label {
-                let s = self.stores.label_store().resolve(label);
-                let b: String = Space::format_indentation(s.as_bytes())
-                    .iter()
-                    .map(|x| x.to_string())
-                    .collect();
-                out.write_str(&b)?;
-                if b.contains("\n") {
-                    b
-                } else {
-                    parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned()
-                }
-            } else {
-                parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned()
-            };
-            return Ok(indent);
-        }
-
-        match (label, children) {
-            (None, None) => {
-                out.write_str(&kind.to_string())?;
-                Err(IndentedAlt::NoIndent)
-            }
-            (_, Some(children)) => {
-                if !children.is_empty() {
-                    let mut it = children;
-                    let op = |alt| {
-                        if alt == IndentedAlt::NoIndent {
-                            Ok(parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned())
-                        } else {
-                            Err(alt)
-                        }
-                    };
-                    let mut ind = self
-                        .serialize(&it.next().unwrap(), parent_indent, out)
-                        .or_else(op)?;
-                    for id in it {
-                        ind = self.serialize(&id, &ind, out).or_else(op)?;
-                    }
-                }
-                Err(IndentedAlt::NoIndent)
-            }
-            (Some(label), None) => {
-                let s = self.stores.label_store().resolve(label);
-                out.write_str(s)?;
-                Err(IndentedAlt::NoIndent)
-            }
-        }
-    }
-}
-impl<IdN, HAST, const SPC: bool> IndentedSerializer2<'_, IdN, HAST, Json, SPC>
-where
-    IdN: NodeId<IdN = IdN>,
-    HAST: HyperAST<IdN = IdN>,
-{
-    fn serialize(
-        &self,
-        id: &IdN,
-        parent_indent: &str,
-        out: &mut std::fmt::Formatter<'_>,
-    ) -> Result<String, IndentedAlt> {
-        use crate::types::LabelStore;
-        use crate::types::Labeled;
-        use crate::types::WithChildren;
-        let b = self.stores.resolve(id);
-        // let kind = (self.stores.type_store(), b);
-        let kind = self.stores.resolve_type(id);
-        let label = b.try_get_label();
-        let children = b.children();
-
-        if kind.is_spaces() {
-            let s = self.stores.label_store().resolve(label.unwrap());
-            let b:String = //s; //String::new();
-                Space::format_indentation(s.as_bytes())
-                    .iter()
-                    .map(|x| x.to_string())
-                    .collect();
-            if SPC {
-                // let a = &*s;
-                // a.iter()
-                //     .for_each(|a| Space::fmt(a, &mut b, parent_indent).unwrap());
-                out.write_str("{\"kind\":\"")?;
-                // out.write_str(&kind.to_string())?;
-                out.write_str("spaces")?;
-                out.write_str("\",\"label\":\"")?;
-                out.write_str(&escape(&b))?;
-                out.write_str("\"}")?;
-            }
-            return Ok(if b.contains("\n") {
-                b
-            } else {
-                parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned()
-            });
-        }
-
-        match (label, children) {
-            (None, None) => {
-                out.write_str("\"")?;
-                out.write_str(&escape(&kind.to_string()))?;
-                out.write_str("\"")?;
-                Err(IndentedAlt::NoIndent)
-            }
-            (label, Some(children)) => {
-                out.write_str("{\"kind\":\"")?;
-                out.write_str(&escape(&kind.to_string()))?;
-                if let Some(label) = label {
-                    out.write_str("\",\"label\":\"")?;
-                    let s = self.stores.label_store().resolve(label);
-                    out.write_str(&escape(s))?;
-                }
-                if !children.is_empty() {
-                    out.write_str("\",\"children\":[")?;
-                    let mut it = children.iter_children();
-                    let mut ind = self
-                        .serialize(&it.next().unwrap(), parent_indent, out)
-                        .unwrap_or(
-                            parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned(),
-                        );
-                    for id in it {
-                        out.write_str(",")?;
-                        ind = self.serialize(&id, &ind, out).unwrap_or(
-                            parent_indent[parent_indent.rfind('\n').unwrap_or(0)..].to_owned(),
-                        );
-                    }
-                    out.write_str("]}")?;
-                } else {
-                    out.write_str("\"}")?;
-                }
-                Err(IndentedAlt::NoIndent)
-            }
-            (Some(label), None) => {
-                out.write_str("{\"kind\":\"")?;
-                out.write_str(&escape(&kind.to_string()))?;
-                out.write_str("\",\"label\":\"")?;
-                let s = self.stores.label_store().resolve(label);
-                out.write_str(&escape(s))?;
-                out.write_str("\"}")?;
-                Err(IndentedAlt::NoIndent)
-            }
-        }
-    }
-}
-
+/// Not produced by the serializers of this module anymore,
+/// still used by the layouter of `hyper_app`.
 #[derive(PartialEq, Eq)]
 pub enum IndentedAlt {
     FmtError,
@@ -1320,6 +763,10 @@ impl From<std::fmt::Error> for IndentedAlt {
         IndentedAlt::FmtError
     }
 }
+
+// endregion
+
+// region: PrettyPrinter
 
 pub type SexpSerializer<'a, IdN, HAST> = PrettyPrinter<'a, IdN, HAST, Sexp, true>;
 
@@ -1339,13 +786,14 @@ impl<'store, IdN, HAST, Fmt: Format, const SPC: bool> PrettyPrinter<'store, IdN,
     }
 }
 
+/// The code without spaces.
 impl<HAST, const SPC: bool> Display for PrettyPrinter<'_, HAST::IdN, HAST, Text, SPC>
 where
     HAST: HyperAST,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.serialize(&self.root, 0, f)
+        write_text(self.stores, &self.root, false, f)
     }
 }
 
@@ -1359,59 +807,12 @@ where
     }
 }
 
-impl<HAST, const SPC: bool> PrettyPrinter<'_, HAST::IdN, HAST, Text, SPC>
-where
-    HAST: HyperAST,
-    HAST::IdN: NodeId<IdN = HAST::IdN>,
-{
-    fn serialize(
-        &self,
-        id: &HAST::IdN,
-        _indent: usize,
-        out: &mut std::fmt::Formatter<'_>,
-    ) -> Result<(), std::fmt::Error> {
-        use crate::types::LabelStore;
-        use crate::types::Labeled;
-        use crate::types::NodeStore;
-        use crate::types::WithChildren;
-        let b = self.stores.node_store().resolve(id);
-        let kind = self.stores.resolve_type(id);
-        let label = b.try_get_label();
-        let children = b.children();
-
-        if kind.is_spaces() {
-            return Ok(());
-        }
-
-        match (label, children) {
-            (None, None) => out.write_str(&kind.to_string()),
-            (label, Some(children)) => {
-                if let Some(label) = label {
-                    let s = self.stores.label_store().resolve(label);
-                    dbg!(s);
-                }
-                if !children.is_empty() {
-                    let it = children;
-                    for id in it {
-                        self.serialize(&id, _indent + 1, out)?;
-                    }
-                }
-                Ok(())
-            }
-            (Some(label), None) => {
-                let s = self.stores.label_store().resolve(label);
-                out.write_str(s)?;
-                Ok(())
-            }
-        }
-    }
-}
-
 impl<HAST, const SPC: bool> PrettyPrinter<'_, HAST::IdN, HAST, Sexp, SPC>
 where
     HAST: HyperAST,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
+    /// Spaces are skipped.
     fn serialize(
         &self,
         id: &HAST::IdN,
@@ -1426,7 +827,7 @@ where
         let b = self.stores.node_store().resolve(id);
         let kind = self.stores.resolve_type(id);
         let label = b.try_get_label();
-        let children = b.children();
+        let children = b.children().filter(|c| !c.is_empty());
 
         if kind.is_spaces() {
             return Ok(());
@@ -1435,37 +836,31 @@ where
         match (label, children) {
             (None, None) => {
                 write!(out, "\"{}\"", escape(&kind.to_string()))?;
-                Ok(())
             }
             (label, Some(children)) => {
-                write!(out, "(")?;
-                out.write_str(&escape(&kind.to_string()))?;
+                write!(out, "({}", escape(&kind.to_string()))?;
                 if let Some(label) = label {
-                    write!(out, "=\"")?;
                     let s = self.stores.label_store().resolve(label);
-                    out.write_str(&escape(s))?;
-                    write!(out, "\"")?;
+                    write!(out, "=\"{}\"", escape(s))?;
                 }
-                if !children.is_empty() {
-                    let it = children;
-                    for id in it.iter_children() {
-                        let kind = self.stores.resolve_type(&id);
-                        if !kind.is_spaces() {
-                            write!(out, "\n{}", "  ".repeat(indent + 1))?;
-                            self.serialize(&id, indent + 1, out)?;
-                        }
+                for id in children.iter_children() {
+                    if !self.stores.resolve_type(&id).is_spaces() {
+                        write!(out, "\n{}", "  ".repeat(indent + 1))?;
+                        self.serialize(&id, indent + 1, out)?;
                     }
-                    write!(out, "\n{})", "  ".repeat(indent))?;
-                } else {
-                    write!(out, ")")?;
                 }
-                Ok(())
+                write!(out, "\n{})", "  ".repeat(indent))?;
             }
             (Some(label), None) => {
                 let s = self.stores.label_store().resolve(label);
                 write!(out, "({}=\"{}\")", escape(&kind.to_string()), escape(s))?;
-                Ok(())
             }
         }
+        Ok(())
     }
 }
+
+// endregion
+
+#[cfg(test)]
+mod tests;

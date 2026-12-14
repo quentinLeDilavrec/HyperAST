@@ -130,6 +130,10 @@ test-log = "0.2"
 name = "track_piece_values"
 path = "examples/track_piece_values.rs"
 
+[[example]]
+name = "track_line"
+path = "examples/track_line.rs"
+
 [[tests]]
 name = "resolve_range"
 path = "tests/resolve_range.rs"

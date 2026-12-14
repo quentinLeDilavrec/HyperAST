@@ -176,8 +176,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ///
 /// Short literals (less than 3 characters, like `0` or `1`) are ignored as they are too common
 /// to identify a piece of code.
-fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<String> {
-    use hyperast::position::TreePath;
+fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<Literal> {
+    use hyperast::position::position_accessors::WithPreOrderOffsets;
+    use hyperast::position::{TreePath, compute_range, path_with_spaces};
     use hyperast::types::{LabelStore, Labeled};
     let query =
         hyperast_tsquery::Query::new("(number_literal) @x", hyperast_gen_ts_cpp::language())
@@ -195,13 +196,39 @@ fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<S
             let Some(l) = node.try_get_label() else {
                 continue;
             };
-            let l = stores.label_store.resolve(l);
-            if l.len() >= 3 {
-                r.push(l.to_string());
+            let text = stores.label_store.resolve(l);
+            if text.len() < 3 {
+                continue;
             }
+            // byte range of the capture relative to `root`
+            let offsets: Vec<u16> = n.pos.iter_offsets().collect();
+            let with_spaces = hyperast::position::computing_path::child_at_offsets(
+                stores,
+                root,
+                offsets.iter().copied(),
+            ) == Some(*id);
+            let offsets = if with_spaces {
+                offsets
+            } else {
+                path_with_spaces(root, &mut offsets.iter().copied(), stores).0
+            };
+            let (start, end, found) = compute_range(root, &mut offsets.into_iter(), stores);
+            debug_assert_eq!(found, *id);
+            r.push(Literal {
+                text: text.to_string(),
+                start,
+                end,
+            });
         }
     }
     r
+}
+
+/// A number literal in a tree, with its byte range relative to the root of the tree.
+struct Literal {
+    text: String,
+    start: usize,
+    end: usize,
 }
 
 fn raw_text(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
@@ -225,9 +252,6 @@ fn refine(
     m: PieceOfCode<NodeIdentifier, u16>,
 ) -> (PieceOfCode<NodeIdentifier, u16>, String) {
     let git = &repo.repo;
-    let Some(old) = raw_text(git, src_oid, &src.file, src.start, src.end) else {
-        return (m, String::new());
-    };
     // the literals of the tracked code, and of what it was matched with
     let (lits, new_lits) = {
         let repositories = state.repositories.read().unwrap();
@@ -246,16 +270,23 @@ fn refine(
             number_literals(stores, new_node),
         )
     };
-    if lits.is_empty() || lits.iter().any(|l| new_lits.contains(l)) {
+    if lits.is_empty()
+        || lits
+            .iter()
+            .any(|l| new_lits.iter().any(|n| n.text == l.text))
+    {
         return (m, String::new());
     }
-    for lit in lits {
-        let Some(off) = old.find(&lit) else {
-            continue;
-        };
+    // every number literal of the tracked code is tracked, at its exact position
+    for Literal {
+        text: lit,
+        start,
+        end,
+    } in lits
+    {
         let query = TrackingQuery {
-            start: Some(src.start + off),
-            end: Some(src.start + off + lit.len()),
+            start: Some(src.start + start),
+            end: Some(src.start + end),
             before: None,
             flags: Flags::default(),
         };

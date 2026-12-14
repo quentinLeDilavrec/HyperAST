@@ -29,7 +29,9 @@ use backend::piece_of_code::{LocalPieceOfCode, PieceOfCode};
 use backend::track::{
     Flags, MappingResult, Tracker, TrackingParam, TrackingQuery, get_commit_root, track_aux,
 };
+use hyperast::store::SimpleStores;
 use hyperast::store::defaults::NodeIdentifier;
+use hyperast_vcs_git::TStore;
 use hyperast_vcs_git::git::{Forge, Oid, Repository};
 use hyperast_vcs_git::processing::RepoConfig;
 
@@ -117,6 +119,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let git = &repo.repo;
     // any revision, e.g., a short hash
     let start = git.revparse_single(&start_rev)?.peel_to_commit()?.id();
+    // the code is read from the HyperAST, so the commit must be processed
+    (state.repositories.write().unwrap())
+        .pre_process_with_limit(&repo, "", &start.to_string(), 1)
+        .map_err(|e| e.to_string())?;
 
     let mut active: VecDeque<(&'static str, Res)> = VecDeque::new();
     for piece in PIECES {
@@ -128,7 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "{:<11} {} (start)       {}",
             piece,
             date(git, start),
-            text_of(git, start, &file, start_pos, end_pos).unwrap_or_default()
+            code_in_range(&state, &repo, start, &file, start_pos, end_pos).unwrap_or_default()
         );
         active.push_back((piece, seed(start, &file, start_pos, end_pos)));
     }
@@ -239,10 +245,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 );
                                 continue;
                             }
-                            let long_text = text_of(git, src_oid, &src.file, src.start, src.end)
-                                .unwrap_or_default();
+                            let long_text =
+                                code_at(&state, &repo, src_oid, &src.path).unwrap_or_default();
                             let was_text =
-                                text_of(git, m.commit, &m.file, m.start, m.end).unwrap_or_default();
+                                code_at(&state, &repo, m.commit, &m.path).unwrap_or_default();
                             println!(
                                 "===> {piece:<11} {} {}  {long_text}  (was {was_text})",
                                 date(git, src_oid),
@@ -274,9 +280,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "===> {piece:<11} {} {}  {}  (was {}, found through its {what})",
                             date(git, src_oid),
                             short(src_oid),
-                            text_of(git, src_oid, &src.file, src.start, src.end)
-                                .unwrap_or_default(),
-                            text_of(git, m.commit, &m.file, m.start, m.end).unwrap_or_default(),
+                            code_at(&state, &repo, src_oid, &src.path).unwrap_or_default(),
+                            code_at(&state, &repo, m.commit, &m.path).unwrap_or_default(),
                         );
                         let matches = vec![m];
                         active.push_back((piece, MappingResult::Direct { src, matches }));
@@ -337,18 +342,82 @@ fn blob(git: &Repository, commit: Oid, file: &str) -> Option<Vec<u8>> {
     Some(blob.content().to_vec())
 }
 
-fn raw_text(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
-    let content = blob(git, commit, file)?;
-    let bytes = content.get(start..end)?;
-    Some(String::from_utf8_lossy(bytes).into_owned())
+/// The code of a node, serialized from the HyperAST, with whitespace collapsed.
+fn code(stores: &SimpleStores<TStore>, node: NodeIdentifier) -> String {
+    let s = hyperast::nodes::TextSerializer::new(stores, node).to_string();
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The source text of a byte range, with whitespace collapsed.
-fn text_of(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
-    let content = blob(git, commit, file)?;
-    let bytes = content.get(start..end)?;
-    let s = String::from_utf8_lossy(bytes);
-    Some(s.split_whitespace().collect::<Vec<_>>().join(" "))
+/// The code at `path` (offsets from the root) in a commit.
+fn code_at(
+    state: &Arc<AppState>,
+    repo: &hyperast_vcs_git::processing::ConfiguredRepo2,
+    oid: Oid,
+    path: &[u16],
+) -> Option<String> {
+    let repositories = state.repositories.read().unwrap();
+    let stores = &repositories.processor.main_stores;
+    let root = get_commit_root(&repositories, &repo.config, oid).ok()?;
+    let node =
+        hyperast::position::computing_path::child_at_offsets(stores, root, path.iter().copied())?;
+    Some(code(stores, node))
+}
+
+/// The code of the smallest node covering a byte range of a file in a commit.
+fn code_in_range(
+    state: &Arc<AppState>,
+    repo: &hyperast_vcs_git::processing::ConfiguredRepo2,
+    oid: Oid,
+    file: &str,
+    start: usize,
+    end: usize,
+) -> Option<String> {
+    let repositories = state.repositories.read().unwrap();
+    let stores = &repositories.processor.main_stores;
+    let root = get_commit_root(&repositories, &repo.config, oid).ok()?;
+    let (file_node, _) =
+        hyperast_vcs_git::preprocessed::child_at_path_tracked(stores, root, file.split("/"))?;
+    let (node, _) = hyperast::position::resolve_range(file_node, start, Some(end), stores);
+    Some(code(stores, node))
+}
+
+/// The nodes captured by `@x` in `query` under `root`, in pre-order,
+/// with their byte range relative to `root`.
+fn captures(
+    stores: &SimpleStores<TStore>,
+    root: NodeIdentifier,
+    query: &str,
+) -> Vec<(NodeIdentifier, usize, usize)> {
+    use hyperast::position::position_accessors::WithPreOrderOffsets;
+    use hyperast::position::{TreePath, compute_range, path_with_spaces};
+    let query = hyperast_tsquery::Query::new(query, hyperast_gen_ts_cpp::language()).unwrap();
+    let cid = query.capture_index_for_name("x").unwrap();
+    let pos = hyperast::position::StructuralPosition::new(root);
+    let cursor = hyperast_tsquery::hyperast_cursor::TreeCursor::new(stores, pos);
+    let mut r = vec![];
+    for m in query.matches(cursor) {
+        for n in m.nodes_for_capture_index(cid) {
+            let Some(id) = n.pos.node() else {
+                continue;
+            };
+            let offsets: Vec<u16> = n.pos.iter_offsets().collect();
+            // offsets may or may not count the spaces
+            let with_spaces = hyperast::position::computing_path::child_at_offsets(
+                stores,
+                root,
+                offsets.iter().copied(),
+            ) == Some(*id);
+            let offsets = if with_spaces {
+                offsets
+            } else {
+                path_with_spaces(root, &mut offsets.iter().copied(), stores).0
+            };
+            let (start, end, found) = compute_range(root, &mut offsets.into_iter(), stores);
+            debug_assert_eq!(found, *id);
+            r.push((*id, start, end));
+        }
+    }
+    r
 }
 
 /// Fallback when a declaration (`.. name = value ..`) cannot be mapped:
@@ -363,31 +432,28 @@ fn fallback_track(
     dst_oid: Oid,
     src: &LocalPieceOfCode<NodeIdentifier, u16>,
 ) -> Option<(&'static str, PieceOfCode<NodeIdentifier, u16>)> {
-    let git = &repo.repo;
-    let s = raw_text(git, src_oid, &src.file, src.start, src.end)?;
-    let eq = s.find('=')?;
-    let before = &s[..eq];
-    let ident_end = before.trim_end().len();
-    let ident_start = (before[..ident_end])
-        .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .map_or(0, |i| i + 1);
-    let after = &s[eq + 1..];
-    let lit_start = eq + 1 + (after.len() - after.trim_start().len());
-
-    let lit_end = eq
-        + 1
-        + after
-            .trim_end()
-            .trim_end_matches(|c| c == ';' || c == ',')
-            .len();
-    let candidates = [
-        ("identifier", ident_start, ident_end),
-        ("literal", lit_start, lit_end),
-    ];
+    // the parts of the declaration, found with queries on the HyperAST (first of each kind)
+    let candidates: Vec<(&'static str, usize, usize)> = {
+        let repositories = state.repositories.read().unwrap();
+        let stores = &repositories.processor.main_stores;
+        let root = get_commit_root(&repositories, &repo.config, src_oid).ok()?;
+        let node = hyperast::position::computing_path::child_at_offsets(
+            stores,
+            root,
+            src.path.iter().copied(),
+        )?;
+        [
+            ("identifier", "(identifier) @x"),
+            ("literal", "(number_literal) @x"),
+        ]
+        .into_iter()
+        .filter_map(|(what, query)| {
+            let (_, start, end) = captures(stores, node, query).into_iter().next()?;
+            Some((what, start, end))
+        })
+        .collect()
+    };
     for (what, start, end) in candidates {
-        if start >= end {
-            continue;
-        }
         let query = TrackingQuery {
             start: Some(src.start + start),
             end: Some(src.start + end),
@@ -416,9 +482,14 @@ fn fallback_track(
         for k in 1..=3.min(m.path.len()) {
             let path = &m.path[..m.path.len() - k];
             let local = LocalPieceOfCode::<_, u16>::from_root_and_offsets(stores, root, path);
-            let Some(text) = raw_text(git, dst_oid, &local.file, local.start, local.end) else {
+            let Some(node) = hyperast::position::computing_path::child_at_offsets(
+                stores,
+                root,
+                path.iter().copied(),
+            ) else {
                 break;
             };
+            let text = code(stores, node);
             if text.len() > 400 {
                 break;
             }

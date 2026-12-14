@@ -215,7 +215,7 @@ fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<L
             let (start, end, found) = compute_range(root, &mut offsets.into_iter(), stores);
             debug_assert_eq!(found, *id);
             r.push(Literal {
-                text: text.to_string(),
+                id: *id,
                 start,
                 end,
             });
@@ -225,8 +225,10 @@ fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<L
 }
 
 /// A number literal in a tree, with its byte range relative to the root of the tree.
+///
+/// Identical literals share the same identifier, as nodes are deduplicated.
 struct Literal {
-    text: String,
+    id: NodeIdentifier,
     start: usize,
     end: usize,
 }
@@ -270,20 +272,13 @@ fn refine(
             number_literals(stores, new_node),
         )
     };
-    if lits.is_empty()
-        || lits
-            .iter()
-            .any(|l| new_lits.iter().any(|n| n.text == l.text))
-    {
+    if lits.is_empty() || lits.iter().any(|l| new_lits.iter().any(|n| n.id == l.id)) {
         return (m, String::new());
     }
     // every number literal of the tracked code is tracked, at its exact position
-    for Literal {
-        text: lit,
-        start,
-        end,
-    } in lits
-    {
+    for Literal { id, start, end } in lits {
+        let lit = raw_text(git, src_oid, &src.file, src.start + start, src.start + end)
+            .unwrap_or_default();
         let query = TrackingQuery {
             start: Some(src.start + start),
             end: Some(src.start + end),
@@ -303,22 +298,28 @@ fn refine(
             _ => continue,
         };
         for l in found {
-            // the literal itself must have been found
-            if raw_text(git, l.commit, &l.file, l.start, l.end).as_deref() != Some(lit.as_str()) {
-                continue;
-            }
-            // widen to the enclosing statement
             let repositories = state.repositories.read().unwrap();
             let Ok(root) = get_commit_root(&repositories, &repo.config, dst_oid) else {
                 continue;
             };
             let stores = &repositories.processor.main_stores;
+            // the literal itself must have been found, i.e., the very same node
+            let found = hyperast::position::computing_path::child_at_offsets(
+                stores,
+                root,
+                l.path.iter().copied(),
+            );
+            if found != Some(id) {
+                continue;
+            }
+            // widen to the enclosing statement
             for k in 1..=4.min(l.path.len()) {
                 let path = &l.path[..l.path.len() - k];
                 let local = LocalPieceOfCode::<_, u16>::from_root_and_offsets(stores, root, path);
                 let Some(text) = raw_text(git, dst_oid, &local.file, local.start, local.end) else {
                     break;
                 };
+                SyntaxSerializer
                 if text.len() > 200 {
                     break;
                 }

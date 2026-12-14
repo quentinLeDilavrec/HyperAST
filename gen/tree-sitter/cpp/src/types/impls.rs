@@ -74,6 +74,35 @@ impl TsType for Type {
     fn is_leaf(self) -> bool {
         self == Type::RawStringLiteral
     }
+
+    fn has_variable_text(self) -> bool {
+        Type::is_hash_leaf(self) || Type::is_newline_leaf(self)
+    }
+}
+
+impl Type {
+    /// The `\n` token of preprocessor directives, it can span several line breaks (`\n\n`).
+    pub fn is_newline_leaf(self) -> bool {
+        self == Type::NewLine
+    }
+
+    /// The `#`-prefixed preprocessor directive tokens (`#include`, `#define`, `#if`, ...),
+    /// whose text may contain spaces after the `#` (e.g., `#  include`).
+    pub fn is_hash_leaf(self) -> bool {
+        matches!(
+            self,
+            Type::HashInclude
+                | Type::HashDefine
+                | Type::HashIf
+                | Type::HashEndif
+                | Type::HashIfdef
+                | Type::HashIfndef
+                | Type::HashElse
+                | Type::HashElif
+                | Type::HashElifdef
+                | Type::HashElifndef
+        )
+    }
 }
 
 impl TypeStore for TStore {

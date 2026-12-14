@@ -694,6 +694,12 @@ pub trait TsType: crate::types::HyperType + Copy {
     fn as_repeat(self) -> Option<Self> {
         None
     }
+    /// Unlabeled leaf whose text can vary while its kind is the same
+    /// (e.g., `#include` vs `#  include`, or `\n` vs `\n\n`), such leaves are deduplicated by kind,
+    /// so they need their text as label to keep a correct byte length.
+    fn has_variable_text(self) -> bool {
+        false
+    }
 }
 
 /// utils for generating code with tree-sitter
@@ -881,6 +887,31 @@ pub fn get_spacing(padding_start: usize, pos: usize, text: &[u8]) -> Option<Vec<
         None
     }
 }
+/// Cheap consistency checks on byte lengths, to detect generators that lose or duplicate bytes,
+/// which makes byte ranges computed on the text unusable on the HyperAST.
+pub mod bytes_checks {
+    use crate::types::{HyperAST, LendT, WithSerialization};
+
+    /// The byte length stored for `id`.
+    pub fn bytes_len<HAST>(stores: HAST, id: &HAST::IdN) -> Option<usize>
+    where
+        HAST: HyperAST,
+        for<'t> LendT<'t, HAST>: WithSerialization,
+    {
+        stores.resolve(id).try_bytes_len()
+    }
+
+    /// File level check: the children of the file must add up to the length of the text.
+    pub fn children_add_up<HAST>(stores: HAST, children: &[HAST::IdN], expected: usize) -> bool
+    where
+        HAST: HyperAST + Copy,
+        for<'t> LendT<'t, HAST>: WithSerialization,
+    {
+        let sum: Option<usize> = children.iter().map(|c| bytes_len(stores, c)).sum();
+        sum == Some(expected)
+    }
+}
+
 pub fn validate_spacing(text: &[u8]) -> bool {
     let f = |x: &u8| *x != b' ' && *x != b'\n' && *x != b'\t' && *x != b'\r';
     !text.iter().any(f)

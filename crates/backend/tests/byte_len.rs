@@ -81,6 +81,16 @@ fn check_sums_with(g: Gen, text: &str) {
             children.push((c, offset + sum, p));
             sum += l;
         }
+        if sum != len {
+            for (c, o, _) in &children {
+                let n = stores.resolve(c);
+                eprintln!(
+                    "  child {o}: len={:?} {:?}",
+                    n.try_bytes_len(),
+                    &text[*o..(*o + n.try_bytes_len().unwrap()).min(text.len())]
+                );
+            }
+        }
         assert_eq!(
             sum,
             len,
@@ -104,6 +114,51 @@ fn stockfish_types_h() {
         .output()
         .unwrap();
     check_sums(&String::from_utf8(out.stdout).unwrap());
+}
+
+#[ignore] // needs a local clone of Stockfish
+#[test]
+fn stockfish_old_types_h() {
+    for rev in ["b84af67f4c", "b84af67f4c^", "e8b7109eff"] {
+        let out = std::process::Command::new("git")
+            .args(["show", &format!("{rev}:src/types.h")])
+            .current_dir("/tmp/hyperastgitresources/repo/official-stockfish/Stockfish")
+            .output()
+            .unwrap();
+        eprintln!("{rev}");
+        check_sums(&String::from_utf8(out.stdout).unwrap());
+    }
+}
+
+#[test]
+fn if_else_with_blank_lines() {
+    check("#if A\n\nint f() { return 1; }\n\n#else\n\nint f() {\n  return 2;\n}\n\n#endif\n");
+    check_sums("#if A\n\nint f() { return 1; }\n\n#else\n\nint f() {\n  return 2;\n}\n\n#endif\n");
+}
+
+#[test]
+fn newline_token_with_blank_line() {
+    check("#if A\n\nint f();\n#endif\n");
+    check("#if A\nint f();\n#endif\n\n#if B\n\nint g();\n#endif\n");
+}
+
+#[test]
+fn if_else_simple() {
+    check_sums("#if A\nint f();\n#else\nint g();\n#endif\n");
+}
+
+/// Unlabeled leaves are deduplicated by kind, but their text may differ (`#include` vs `#  include`).
+#[test]
+fn unlabeled_leaf_with_different_text() {
+    check_sums("#include <a>\n#if A\n#  include <b>\n#endif\n");
+}
+
+#[test]
+fn spaced_directive_keyword() {
+    check_sums("#if A\n#  include <a> // c\n#endif\n");
+    check_sums(
+        "#if defined(_WIN64)\n#  include <intrin.h> // MSVC\n#  define IS_64BIT\n#  define USE_BSFQ\n#endif\n",
+    );
 }
 
 #[test]

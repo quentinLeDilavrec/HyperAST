@@ -544,6 +544,12 @@ where
         let label = if acc.labeled {
             let label = &text[acc.start_byte..acc.end_byte];
             std::str::from_utf8(label).ok()
+        } else if acc.simple.children.is_empty() && acc.simple.kind.has_variable_text() {
+            // Hash and newline tokens are deduplicated by kind only, but their text can vary
+            // (e.g., `#include` vs `#  include`), and so does their byte length.
+            let t = &text[acc.start_byte..acc.end_byte];
+            let kind = acc.simple.kind.as_static_str();
+            std::str::from_utf8(t).ok().filter(|t| *t != kind)
         } else {
             None
         };
@@ -685,6 +691,29 @@ where
         if acc.simple.kind.is_error() {
             acc.simple.kind = TS::file();
         }
+        // cheap file level checks
+        if global.sum_byte_length() != text.len() {
+            log::error!(
+                "{}: consumed {} bytes out of {}",
+                std::str::from_utf8(name).unwrap_or("?"),
+                global.sum_byte_length(),
+                text.len()
+            );
+        }
+        {
+            let stores = SimpleStores {
+                type_store: self.stores.type_store,
+                label_store: &self.stores.label_store,
+                node_store: &self.stores.node_store.inner,
+            };
+            if !super::bytes_checks::children_add_up(&stores, &acc.simple.children, text.len()) {
+                log::error!(
+                    "{}: children byte lengths do not add up to {}",
+                    std::str::from_utf8(name).unwrap_or("?"),
+                    text.len()
+                );
+            }
+        }
         let label = Some(std::str::from_utf8(name).unwrap());
         // TODO what if making the file node was handled (at least in part) by the parent generator
         self.make(&mut global, acc, label)
@@ -739,6 +768,14 @@ where
                     label_store: &*label_store,
                     node_store,
                 };
+                // a deduplicated node must have the byte length of what it replaces
+                let expected = acc.end_byte - acc.start_byte;
+                if super::bytes_checks::bytes_len(&stores, &compressed_node) != Some(expected) {
+                    log::error!(
+                        "deduplicated {kind} {:?} has a different byte length than {expected}",
+                        label
+                    );
+                }
                 acc = self.extra.check_cache(stores, compressed_node, acc, label)
             }
             self.extra.from_cache(compressed_node, move || FullNode {

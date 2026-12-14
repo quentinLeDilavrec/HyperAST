@@ -1021,6 +1021,7 @@ where
         if padding_start != pos {
             global.right();
             make_leaf(g, global, &text[padding_start..pos], &mut acc);
+            global.set_sum_byte_length(pos);
         }
     }
     acc

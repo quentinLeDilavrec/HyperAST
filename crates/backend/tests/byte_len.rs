@@ -143,6 +143,12 @@ fn newline_token_with_blank_line() {
 }
 
 #[test]
+fn endif_with_trailing_comment() {
+    check("#ifndef A\n#define A\nint a;\n\n#endif // #ifndef A\n");
+    check_sums("#ifndef A\n#define A\nint a;\n\n#endif // #ifndef A\n");
+}
+
+#[test]
 fn if_else_simple() {
     check_sums("#if A\nint f();\n#else\nint g();\n#endif\n");
 }

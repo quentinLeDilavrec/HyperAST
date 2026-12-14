@@ -25,7 +25,9 @@ use backend::piece_of_code::{LocalPieceOfCode, PieceOfCode};
 use backend::track::{
     Flags, MappingResult, Tracker, TrackingParam, TrackingQuery, get_commit_root, track_aux,
 };
+use hyperast::store::SimpleStores;
 use hyperast::store::defaults::NodeIdentifier;
+use hyperast_vcs_git::TStore;
 use hyperast_vcs_git::git::{Forge, Oid, Repository};
 use hyperast_vcs_git::processing::RepoConfig;
 
@@ -170,16 +172,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Numeric literals of a text (at least 3 characters, to ignore noise like `0` or `1`),
-/// with their offsets.
-fn literals(s: &str) -> Vec<(usize, &str)> {
+/// The texts of the number literals under `root`, found with a query on the HyperAST.
+///
+/// Short literals (less than 3 characters, like `0` or `1`) are ignored as they are too common
+/// to identify a piece of code.
+fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<String> {
+    use hyperast::position::TreePath;
+    use hyperast::types::{LabelStore, Labeled};
+    let query =
+        hyperast_tsquery::Query::new("(number_literal) @x", hyperast_gen_ts_cpp::language())
+            .unwrap();
+    let cid = query.capture_index_for_name("x").unwrap();
+    let pos = hyperast::position::StructuralPosition::new(root);
+    let cursor = hyperast_tsquery::hyperast_cursor::TreeCursor::new(stores, pos);
     let mut r = vec![];
-    let mut i = 0;
-    for tok in s.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
-        if tok.len() >= 3 && tok.starts_with(|c: char| c.is_ascii_digit()) {
-            r.push((s[i..].find(tok).unwrap() + i, tok));
+    for m in query.matches(cursor) {
+        for n in m.nodes_for_capture_index(cid) {
+            let Some(id) = n.pos.node() else {
+                continue;
+            };
+            let node = stores.node_store.resolve(*id);
+            let Some(l) = node.try_get_label() else {
+                continue;
+            };
+            let l = stores.label_store.resolve(l);
+            if l.len() >= 3 {
+                r.push(l.to_string());
+            }
         }
-        i = s[i..].find(tok).map_or(i, |p| i + p + tok.len());
     }
     r
 }
@@ -208,12 +228,31 @@ fn refine(
     let Some(old) = raw_text(git, src_oid, &src.file, src.start, src.end) else {
         return (m, String::new());
     };
-    let lits = literals(&old);
-    let new = raw_text(git, m.commit, &m.file, m.start, m.end).unwrap_or_default();
-    if lits.is_empty() || lits.iter().any(|(_, l)| new.contains(l)) {
+    // the literals of the tracked code, and of what it was matched with
+    let (lits, new_lits) = {
+        let repositories = state.repositories.read().unwrap();
+        let stores = &repositories.processor.main_stores;
+        let node_at = |oid, path: &[u16]| {
+            let root = get_commit_root(&repositories, &repo.config, oid).ok()?;
+            hyperast::position::computing_path::child_at_offsets(stores, root, path.iter().copied())
+        };
+        let (Some(old_node), Some(new_node)) =
+            (node_at(src_oid, &src.path), node_at(m.commit, &m.path))
+        else {
+            return (m, String::new());
+        };
+        (
+            number_literals(stores, old_node),
+            number_literals(stores, new_node),
+        )
+    };
+    if lits.is_empty() || lits.iter().any(|l| new_lits.contains(l)) {
         return (m, String::new());
     }
-    for (off, lit) in lits {
+    for lit in lits {
+        let Some(off) = old.find(&lit) else {
+            continue;
+        };
         let query = TrackingQuery {
             start: Some(src.start + off),
             end: Some(src.start + off + lit.len()),
@@ -234,7 +273,7 @@ fn refine(
         };
         for l in found {
             // the literal itself must have been found
-            if raw_text(git, l.commit, &l.file, l.start, l.end).as_deref() != Some(lit) {
+            if raw_text(git, l.commit, &l.file, l.start, l.end).as_deref() != Some(lit.as_str()) {
                 continue;
             }
             // widen to the enclosing statement

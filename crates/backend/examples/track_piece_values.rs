@@ -21,7 +21,7 @@
 //! Set `RUST_LOG=backend=warn` for more details.
 
 use std::collections::VecDeque;
-use std::path::Path;
+
 use std::sync::Arc;
 
 use backend::AppState;
@@ -126,7 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut active: VecDeque<(&'static str, Res)> = VecDeque::new();
     for piece in PIECES {
-        let Some((start_pos, end_pos)) = locate_declaration(git, start, &file, piece) else {
+        let Some((start_pos, end_pos)) = locate_declaration(&state, &repo, start, &file, piece)
+        else {
             eprintln!("could not find the declaration of `{piece}` in {file} at {start}");
             continue;
         };
@@ -301,45 +302,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Find the line declaring `name` (e.g. `PawnValue = 208,`) in `file` at `commit`.
+/// The text of the label of a node.
+fn label_of(stores: &SimpleStores<TStore>, node: NodeIdentifier) -> Option<String> {
+    use hyperast::types::{LabelStore, Labeled};
+    let l = *stores.node_store.resolve(node).try_get_label()?;
+    Some(stores.label_store.resolve(&l).to_string())
+}
+
+/// Find the declaration of `name` (e.g. `PawnValue = 208`) in `file` at `commit`,
+/// i.e., the first variable initialization or enumerator whose identifier contains `name`.
+///
+/// The commit must have been processed. Returns the byte range of the declaration in the file.
 fn locate_declaration(
-    git: &Repository,
+    state: &Arc<AppState>,
+    repo: &hyperast_vcs_git::processing::ConfiguredRepo2,
     commit: Oid,
     file: &str,
     name: &str,
 ) -> Option<(usize, usize)> {
-    let content = blob(git, commit, file)?;
-    let content = std::str::from_utf8(&content).ok()?;
-    let mut offset = 0;
-    for line in content.split_inclusive('\n') {
-        let trimmed = line.trim();
-        if let Some(i) = trimmed.find(name).filter(|_| !trimmed.starts_with("//")) {
-            // the declaration alone, a line can hold several (e.g., `PawnValueMg = 188, PawnValueEg = 248,`)
-            let from = offset + (line.len() - line.trim_start().len()) + i;
-            let rest = &content[from..offset + line.trim_end().len()];
-            let ident_len = rest
-                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            let after = rest[ident_len..].trim_start();
-            if let Some(value) = after.strip_prefix('=') {
-                let value = value.trim_start();
-                let value_len = value
-                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                    .unwrap_or(value.len());
-                let end = from + (rest.len() - value.len()) + value_len;
-                return Some((from, end));
-            }
-        }
-        offset += line.len();
+    let repositories = state.repositories.read().unwrap();
+    let stores = &repositories.processor.main_stores;
+    let root = get_commit_root(&repositories, &repo.config, commit).ok()?;
+    let (file_node, _) =
+        hyperast_vcs_git::preprocessed::child_at_path_tracked(stores, root, file.split("/"))?;
+    // a line can hold several declarations (e.g., `PawnValueMg = 188, PawnValueEg = 248,`)
+    let mut candidates = vec![];
+    for query in ["(init_declarator) @x", "(enumerator) @x"] {
+        candidates.extend(captures(stores, file_node, query));
     }
-    None
-}
-
-fn blob(git: &Repository, commit: Oid, file: &str) -> Option<Vec<u8>> {
-    let tree = git.find_commit(commit).ok()?.tree().ok()?;
-    let entry = tree.get_path(Path::new(file)).ok()?;
-    let blob = entry.to_object(git).ok()?.peel_to_blob().ok()?;
-    Some(blob.content().to_vec())
+    candidates.sort_by_key(|(_, start, _)| *start);
+    candidates.into_iter().find_map(|(id, start, end)| {
+        let (ident, _, _) = captures(stores, id, "(identifier) @x").into_iter().next()?;
+        label_of(stores, ident)?
+            .contains(name)
+            .then_some((start, end))
+    })
 }
 
 /// Whether a node has an `=` token among its direct children,

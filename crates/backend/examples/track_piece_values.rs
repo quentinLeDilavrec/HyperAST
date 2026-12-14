@@ -26,7 +26,9 @@ use std::sync::Arc;
 
 use backend::AppState;
 use backend::piece_of_code::{LocalPieceOfCode, PieceOfCode};
-use backend::track::{Flags, MappingResult, Tracker, TrackingParam, TrackingQuery, track_aux};
+use backend::track::{
+    Flags, MappingResult, Tracker, TrackingParam, TrackingQuery, get_commit_root, track_aux,
+};
 use hyperast::store::defaults::NodeIdentifier;
 use hyperast_vcs_git::git::{Forge, Oid, Repository};
 use hyperast_vcs_git::processing::RepoConfig;
@@ -42,7 +44,7 @@ const DEFAULT_MAX_COMMITS: usize = 5000;
 const CHUNK: usize = 16;
 
 /// Names used at the starting commit to find the declarations.
-const PIECES: [&str; 1] = [
+const PIECES: [&str; 5] = [
     "PawnValue",
     // "KnightValue",
     // "BishopValue",
@@ -98,10 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .try_init();
 
     let mut args = std::env::args().skip(1);
-    let start: Oid = args
-        .next()
-        .unwrap_or_else(|| DEFAULT_COMMIT.into())
-        .parse()?;
+    let start_rev = args.next().unwrap_or_else(|| DEFAULT_COMMIT.into());
     let file = args.next().unwrap_or_else(|| DEFAULT_FILE.into());
     let max_commits: usize = match args.next() {
         Some(x) => x.parse()?,
@@ -114,6 +113,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .register_config(spec, RepoConfig::CppMake)
         .fetch();
     let git = &repo.repo;
+    // any revision, e.g., a short hash
+    let start = git.revparse_single(&start_rev)?.peel_to_commit()?.id();
 
     let mut active: VecDeque<(&'static str, Res)> = VecDeque::new();
     for piece in PIECES {
@@ -258,8 +259,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             active.push_back((piece, MappingResult::Direct { src, matches }));
                         }
                     }
-                    MappingResult::Missing { .. } => {
-                        println!("{piece:<11} not found before {}", short(src_oid));
+                    MappingResult::Missing { src, .. } => {
+                        // e.g., an enumerator refactored into a variable declaration,
+                        // the declaration cannot be mapped but its parts can
+                        let Some((what, m)) = fallback_track(&state, &repo, src_oid, dst_oid, &src)
+                        else {
+                            println!("{piece:<11} not found before {}", short(src_oid));
+                            continue;
+                        };
+                        check_growth(piece, src_oid, prev, &m);
+                        println!(
+                            "===> {piece:<11} {} {}  {}  (was {}, found through its {what})",
+                            date(git, src_oid),
+                            short(src_oid),
+                            text_of(git, src_oid, &src.file, src.start, src.end)
+                                .unwrap_or_default(),
+                            text_of(git, m.commit, &m.file, m.start, m.end).unwrap_or_default(),
+                        );
+                        let matches = vec![m];
+                        active.push_back((piece, MappingResult::Direct { src, matches }));
                     }
                     MappingResult::Error(e) => {
                         println!("{piece:<11} stopped: {e}");
@@ -288,10 +306,22 @@ fn locate_declaration(
     let mut offset = 0;
     for line in content.split_inclusive('\n') {
         let trimmed = line.trim();
-        if trimmed.contains(name) && trimmed.contains('=') && !trimmed.starts_with("//") {
-            let start = offset + (line.len() - line.trim_start().len());
-            let end = offset + line.trim_end().len();
-            return Some((start, end));
+        if let Some(i) = trimmed.find(name).filter(|_| !trimmed.starts_with("//")) {
+            // the declaration alone, a line can hold several (e.g., `PawnValueMg = 188, PawnValueEg = 248,`)
+            let from = offset + (line.len() - line.trim_start().len()) + i;
+            let rest = &content[from..offset + line.trim_end().len()];
+            let ident_len = rest
+                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let after = rest[ident_len..].trim_start();
+            if let Some(value) = after.strip_prefix('=') {
+                let value = value.trim_start();
+                let value_len = value
+                    .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .unwrap_or(value.len());
+                let end = from + (rest.len() - value.len()) + value_len;
+                return Some((from, end));
+            }
         }
         offset += line.len();
     }
@@ -305,12 +335,108 @@ fn blob(git: &Repository, commit: Oid, file: &str) -> Option<Vec<u8>> {
     Some(blob.content().to_vec())
 }
 
+fn raw_text(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
+    let content = blob(git, commit, file)?;
+    let bytes = content.get(start..end)?;
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
 /// The source text of a byte range, with whitespace collapsed.
 fn text_of(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
     let content = blob(git, commit, file)?;
     let bytes = content.get(start..end)?;
     let s = String::from_utf8_lossy(bytes);
     Some(s.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Fallback when a declaration (`.. name = value ..`) cannot be mapped:
+/// track its parts, first its identifier then its literal, and widen the match
+/// to the smallest ancestor that is itself an assignment (contains a `=`).
+///
+/// Returns what was tracked and the match.
+fn fallback_track(
+    state: &Arc<AppState>,
+    repo: &hyperast_vcs_git::processing::ConfiguredRepo2,
+    src_oid: Oid,
+    dst_oid: Oid,
+    src: &LocalPieceOfCode<NodeIdentifier, u16>,
+) -> Option<(&'static str, PieceOfCode<NodeIdentifier, u16>)> {
+    let git = &repo.repo;
+    let s = raw_text(git, src_oid, &src.file, src.start, src.end)?;
+    let eq = s.find('=')?;
+    let before = &s[..eq];
+    let ident_end = before.trim_end().len();
+    let ident_start = (before[..ident_end])
+        .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .map_or(0, |i| i + 1);
+    let after = &s[eq + 1..];
+    let lit_start = eq + 1 + (after.len() - after.trim_start().len());
+
+    let lit_end = eq
+        + 1
+        + after
+            .trim_end()
+            .trim_end_matches(|c| c == ';' || c == ',')
+            .len();
+    let candidates = [
+        ("identifier", ident_start, ident_end),
+        ("literal", lit_start, lit_end),
+    ];
+    for (what, start, end) in candidates {
+        if start >= end {
+            continue;
+        }
+        let query = TrackingQuery {
+            start: Some(src.start + start),
+            end: Some(src.start + end),
+            before: None,
+            flags: Flags::default(),
+        };
+        let param = TrackingParam {
+            user: USER.to_string(),
+            name: NAME.to_string(),
+            commit: src_oid,
+            file: src.file.clone(),
+        };
+        let mut tracker = Tracker::new(state, tokio::time::Instant::now(), query, param);
+        let matches = match track_aux(&mut tracker, repo, src_oid, dst_oid) {
+            Ok(MappingResult::Direct { matches, .. }) => matches,
+            Ok(MappingResult::Skipped { next, .. }) => next,
+            _ => continue,
+        };
+        let Some(m) = matches.into_iter().next() else {
+            continue;
+        };
+        // widen to the enclosing assignment
+        let repositories = state.repositories.read().unwrap();
+        let root = get_commit_root(&repositories, &repo.config, dst_oid).ok()?;
+        let stores = &repositories.processor.main_stores;
+        for k in 1..=3.min(m.path.len()) {
+            let path = &m.path[..m.path.len() - k];
+            let local = LocalPieceOfCode::<_, u16>::from_root_and_offsets(stores, root, path);
+            let Some(text) = raw_text(git, dst_oid, &local.file, local.start, local.end) else {
+                break;
+            };
+            if text.len() > 400 {
+                break;
+            }
+            if text.contains('=') {
+                let widened = PieceOfCode {
+                    user: USER.to_string(),
+                    name: NAME.to_string(),
+                    commit: dst_oid,
+                    path: local.path,
+                    path_ids: local.path_ids,
+                    file: local.file,
+                    start: local.start,
+                    end: local.end,
+                };
+                return Some((what, widened));
+            }
+        }
+        return Some((what, m));
+    }
+    None
 }
 
 /// A match much larger than what was tracked is a sign of lost precision,

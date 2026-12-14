@@ -25,6 +25,8 @@ use backend::piece_of_code::{LocalPieceOfCode, PieceOfCode};
 use backend::track::{
     Flags, MappingResult, Tracker, TrackingParam, TrackingQuery, get_commit_root, track_aux,
 };
+
+use hyperast::position::computing_path::child_at_offsets;
 use hyperast::store::SimpleStores;
 use hyperast::store::defaults::NodeIdentifier;
 use hyperast_vcs_git::TStore;
@@ -75,10 +77,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some((s, e)) = locate_line(git, start, &file, line) else {
         return Err(format!("no code on line {line} of {file} at {start}").into());
     };
+    // the code is read from the HyperAST, so the commit must be processed
+    (state.repositories.write().unwrap())
+        .pre_process_with_limit(&repo, "", &start.to_string(), 1)
+        .map_err(|e| e.to_string())?;
     println!(
         "{} (start) {file}:{line}  {}",
         date(git, start),
-        text_of(git, start, &file, s, e).unwrap_or_default()
+        code_in_range(&state, &repo, start, &file, s, e).unwrap_or_default()
     );
 
     // what is currently tracked, one entry per match
@@ -143,9 +149,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 "{} {}  {}  (was {}){note}",
                                 date(git, src_oid),
                                 short(src_oid),
-                                text_of(git, src_oid, &src.file, src.start, src.end)
-                                    .unwrap_or_default(),
-                                text_of(git, m.commit, &m.file, m.start, m.end).unwrap_or_default(),
+                                code_at(&state, &repo, src_oid, &src.path).unwrap_or_default(),
+                                code_at(&state, &repo, m.commit, &m.path).unwrap_or_default(),
                             );
                             active.push_back(At {
                                 file: m.file,
@@ -202,11 +207,7 @@ fn number_literals(stores: &SimpleStores<TStore>, root: NodeIdentifier) -> Vec<L
             }
             // byte range of the capture relative to `root`
             let offsets: Vec<u16> = n.pos.iter_offsets().collect();
-            let with_spaces = hyperast::position::computing_path::child_at_offsets(
-                stores,
-                root,
-                offsets.iter().copied(),
-            ) == Some(*id);
+            let with_spaces = child_at_offsets(stores, root, offsets.iter().copied()) == Some(*id);
             let offsets = if with_spaces {
                 offsets
             } else {
@@ -233,10 +234,42 @@ struct Literal {
     end: usize,
 }
 
-fn raw_text(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
-    let content = blob(git, commit, file)?;
-    let bytes = content.get(start..end)?;
-    Some(String::from_utf8_lossy(bytes).into_owned())
+/// The code of a node, serialized from the HyperAST, with whitespace collapsed.
+fn code(stores: &SimpleStores<TStore>, node: NodeIdentifier) -> String {
+    let s = hyperast::nodes::TextSerializer::new(stores, node).to_string();
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The code at `path` (offsets from the root) in a commit.
+fn code_at(
+    state: &Arc<AppState>,
+    repo: &hyperast_vcs_git::processing::ConfiguredRepo2,
+    oid: Oid,
+    path: &[u16],
+) -> Option<String> {
+    let repositories = state.repositories.read().unwrap();
+    let stores = &repositories.processor.main_stores;
+    let root = get_commit_root(&repositories, &repo.config, oid).ok()?;
+    let node = child_at_offsets(stores, root, path.iter().copied())?;
+    Some(code(stores, node))
+}
+
+/// The code of the smallest node covering a byte range of a file in a commit.
+fn code_in_range(
+    state: &Arc<AppState>,
+    repo: &hyperast_vcs_git::processing::ConfiguredRepo2,
+    oid: Oid,
+    file: &str,
+    start: usize,
+    end: usize,
+) -> Option<String> {
+    let repositories = state.repositories.read().unwrap();
+    let stores = &repositories.processor.main_stores;
+    let root = get_commit_root(&repositories, &repo.config, oid).ok()?;
+    let (file_node, _) =
+        hyperast_vcs_git::preprocessed::child_at_path_tracked(stores, root, file.split("/"))?;
+    let (node, _) = hyperast::position::resolve_range(file_node, start, Some(end), stores);
+    Some(code(stores, node))
 }
 
 /// Structural mapping can match code that merely looks alike (e.g., two declarations of `s`),
@@ -253,14 +286,13 @@ fn refine(
     src: &LocalPieceOfCode<NodeIdentifier, u16>,
     m: PieceOfCode<NodeIdentifier, u16>,
 ) -> (PieceOfCode<NodeIdentifier, u16>, String) {
-    let git = &repo.repo;
     // the literals of the tracked code, and of what it was matched with
     let (lits, new_lits) = {
         let repositories = state.repositories.read().unwrap();
         let stores = &repositories.processor.main_stores;
         let node_at = |oid, path: &[u16]| {
             let root = get_commit_root(&repositories, &repo.config, oid).ok()?;
-            hyperast::position::computing_path::child_at_offsets(stores, root, path.iter().copied())
+            child_at_offsets(stores, root, path.iter().copied())
         };
         let (Some(old_node), Some(new_node)) =
             (node_at(src_oid, &src.path), node_at(m.commit, &m.path))
@@ -277,8 +309,10 @@ fn refine(
     }
     // every number literal of the tracked code is tracked, at its exact position
     for Literal { id, start, end } in lits {
-        let lit = raw_text(git, src_oid, &src.file, src.start + start, src.start + end)
-            .unwrap_or_default();
+        let lit = {
+            let repositories = state.repositories.read().unwrap();
+            code(&repositories.processor.main_stores, id)
+        };
         let query = TrackingQuery {
             start: Some(src.start + start),
             end: Some(src.start + end),
@@ -304,11 +338,7 @@ fn refine(
             };
             let stores = &repositories.processor.main_stores;
             // the literal itself must have been found, i.e., the very same node
-            let found = hyperast::position::computing_path::child_at_offsets(
-                stores,
-                root,
-                l.path.iter().copied(),
-            );
+            let found = child_at_offsets(stores, root, l.path.iter().copied());
             if found != Some(id) {
                 continue;
             }
@@ -316,10 +346,10 @@ fn refine(
             for k in 1..=4.min(l.path.len()) {
                 let path = &l.path[..l.path.len() - k];
                 let local = LocalPieceOfCode::<_, u16>::from_root_and_offsets(stores, root, path);
-                let Some(text) = raw_text(git, dst_oid, &local.file, local.start, local.end) else {
+                let Some(node) = child_at_offsets(stores, root, path.iter().copied()) else {
                     break;
                 };
-                SyntaxSerializer
+                let text = code(stores, node);
                 if text.len() > 200 {
                     break;
                 }
@@ -364,14 +394,6 @@ fn blob(git: &Repository, commit: Oid, file: &str) -> Option<Vec<u8>> {
     let entry = tree.get_path(Path::new(file)).ok()?;
     let blob = entry.to_object(git).ok()?.peel_to_blob().ok()?;
     Some(blob.content().to_vec())
-}
-
-/// The source text of a byte range, with whitespace collapsed.
-fn text_of(git: &Repository, commit: Oid, file: &str, start: usize, end: usize) -> Option<String> {
-    let content = blob(git, commit, file)?;
-    let bytes = content.get(start..end)?;
-    let s = String::from_utf8_lossy(bytes);
-    Some(s.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 fn short(oid: Oid) -> String {

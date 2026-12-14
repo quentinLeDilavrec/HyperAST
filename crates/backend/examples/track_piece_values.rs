@@ -46,10 +46,10 @@ const CHUNK: usize = 16;
 /// Names used at the starting commit to find the declarations.
 const PIECES: [&str; 5] = [
     "PawnValue",
-    // "KnightValue",
-    // "BishopValue",
-    // "RookValue",
-    // "QueenValue",
+    "KnightValue",
+    "BishopValue",
+    "RookValue",
+    "QueenValue",
 ];
 
 type Res = MappingResult<NodeIdentifier, u16>;
@@ -94,9 +94,11 @@ fn next_of(res: &Res) -> Option<&PieceOfCode<NodeIdentifier, u16>> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "debug".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                "info,hyperast_vcs_git=warn,blob=warn,backend::changes=warn".into()
+            }),
         )
+        .with_writer(std::io::stderr)
         .try_init();
 
     let mut args = std::env::args().skip(1);
@@ -136,12 +138,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut flags = Flags::default();
     flags.upd = true;
     flags.child = true;
-    flags.parent = true;
+    // flags.parent = true;
 
     let mut walked = 0;
     let mut head = start;
     while !active.is_empty() && walked < max_commits {
-        log::warn!("active: {}", active.len());
+        log::warn!("{} active at {head}", active.len());
         // pre-process a few commits at a time to stream the results
         let commits = (state.repositories.write().unwrap())
             .pre_process_with_limit(&repo, "", &head.to_string(), CHUNK)

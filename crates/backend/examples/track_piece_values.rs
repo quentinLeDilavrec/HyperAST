@@ -342,6 +342,18 @@ fn blob(git: &Repository, commit: Oid, file: &str) -> Option<Vec<u8>> {
     Some(blob.content().to_vec())
 }
 
+/// Whether a node has an `=` token among its direct children,
+/// e.g., an enumerator (`A = 1`) or an init declarator (`a = 1`).
+fn has_assignment_token(stores: &SimpleStores<TStore>, node: NodeIdentifier) -> bool {
+    use hyperast::types::{HyperAST, HyperType, WithChildren};
+    let n = stores.resolve(&node);
+    let Some(cs) = n.children() else {
+        return false;
+    };
+    cs.enumerate()
+        .any(|(_, c)| stores.resolve_type(&c).as_static_str() == "=")
+}
+
 /// The code of a node, serialized from the HyperAST, with whitespace collapsed.
 fn code(stores: &SimpleStores<TStore>, node: NodeIdentifier) -> String {
     let s = hyperast::nodes::TextSerializer::new(stores, node).to_string();
@@ -489,11 +501,11 @@ fn fallback_track(
             ) else {
                 break;
             };
-            let text = code(stores, node);
-            if text.len() > 400 {
+            // the size comes from the HyperAST (byte length of the node)
+            if local.end - local.start > 400 {
                 break;
             }
-            if text.contains('=') {
+            if has_assignment_token(stores, node) {
                 let widened = PieceOfCode {
                     user: USER.to_string(),
                     name: NAME.to_string(),

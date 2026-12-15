@@ -38,7 +38,7 @@ impl crate::types::lending::NodeStore<NodeIdentifier> for NodeStoreInner {
         id: &NodeIdentifier,
     ) -> <Self as crate::types::lending::NLending<'_, NodeIdentifier>>::N {
         self.internal
-            .get_entity(id.clone())
+            .get_entity(*id)
             .map(|x| HashedNodeRef::new(x))
             .unwrap()
     }
@@ -59,7 +59,7 @@ impl crate::types::lending::NodeStore<NodeIdentifier> for &NodeStoreInner {
         id: &NodeIdentifier,
     ) -> <Self as crate::types::lending::NLending<'_, NodeIdentifier>>::N {
         self.internal
-            .get_entity(id.clone())
+            .get_entity(*id)
             .map(|x| HashedNodeRef::new(x))
             .unwrap()
     }
@@ -170,7 +170,10 @@ pub struct PreparedVacant<'a>(
 );
 
 impl<'a> PreparedVacant<'a> {
-    pub fn insert_built(self, components: super::dyn_builder::BuiltEntity) -> bevy_ecs::entity::Entity {
+    pub fn insert_built(
+        self,
+        components: super::dyn_builder::BuiltEntity,
+    ) -> bevy_ecs::entity::Entity {
         NodeStore::insert_built_after_prepare(self, components)
     }
 }
@@ -254,11 +257,11 @@ where
 {
     move |x: EntryRef| {
         let t = x.get::<K>();
-        if t != Some(&kind) {
+        if t != Some(kind) {
             return false;
         }
         let l = x.get::<L>();
-        if l != Some(&label_id) {
+        if l != Some(label_id) {
             return false;
         }
         true

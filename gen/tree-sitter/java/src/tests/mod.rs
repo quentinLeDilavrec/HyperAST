@@ -14,6 +14,9 @@ mod tsqueries_java;
 #[cfg(all(feature = "impl", feature = "bevy"))]
 mod test_bevy;
 
+#[cfg(all(feature = "impl", feature = "hecs"))]
+mod test_hecs;
+
 mod test_cases;
 
 mod legion_ts_simp;

@@ -93,6 +93,7 @@ impl = [
     "hyperast/jemalloc",
     "legion",
     "bevy",
+    "hecs",
     "hyperast/native",
     "dep:hashbrown",
     "ts",
@@ -119,3 +120,4 @@ subtree-stats = ["hyperast/subtree-stats"]
 scripting = ["hyperast/scripting"]
 all_examples = []
 bevy = ["hyperast/bevy_ecs"]
+hecs = ["hyperast/hecs"]

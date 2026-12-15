@@ -1,6 +1,6 @@
 //! Backend agnostic tests of the node stores.
 //!
-//! The same trees are built in several backends (`legion`, `bevy_ecs`),
+//! The same trees are built in several backends (`legion`, `bevy_ecs`, and `hecs` when enabled),
 //! then read back **only** through the [`HyperAST`] trait, and the results are compared.
 //! Adding a new backend only requires implementing [`backends::Backend`].
 
@@ -18,6 +18,8 @@ use crate::types::{
 };
 
 mod backends;
+#[cfg(feature = "hecs")]
+use backends::Hecs;
 use backends::{Backend, Bevy, Legion, TestLang, build};
 
 /// Description of a tree, independent of any backend.
@@ -179,6 +181,11 @@ fn check(spec: Spec) {
     let l = check_backend(&mut Legion::default(), |b| &b.0, &spec);
     let b = check_backend(&mut Bevy::default(), |b| &b.0, &spec);
     assert_eq!(l, b, "legion and bevy_ecs disagree");
+    #[cfg(feature = "hecs")]
+    {
+        let h = check_backend(&mut Hecs::default(), |b| &b.0, &spec);
+        assert_eq!(l, h, "legion and hecs disagree");
+    }
 }
 
 #[test]

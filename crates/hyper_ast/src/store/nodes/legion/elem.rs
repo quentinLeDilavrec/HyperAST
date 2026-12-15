@@ -11,7 +11,7 @@ use num::ToPrimitive;
 use crate::filter::{BF, Bloom, BloomResult, BloomSize};
 use crate::hashed::{NodeHashs, SyntaxNodeHashs, SyntaxNodeHashsKinds};
 use crate::impact::serialize::{CachedHasher, Keyed, MySerialize};
-use crate::nodes::{CompressedNode, HashSize, RefContainer};
+use crate::nodes::{HashSize, RefContainer};
 use crate::store::defaults::LabelIdentifier;
 use crate::store::nodes::compo::{self, CS, NoSpacesCS};
 use crate::types::Labeled;
@@ -207,29 +207,6 @@ impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>> HashedNodeRef<'a, T> {
             .get_component::<CS<<HashedNodeRef<'a, T> as Labeled>::Label>>()
             .ok()
             .map(|x| &*x.0)
-    }
-}
-
-impl<Id: TypedNodeId<IdN = NodeIdentifier>> HashedNodeRef<'_, Id>
-where
-    Id::Ty: 'static + Sync + Send + TypeTrait,
-{
-    pub fn into_compressed_node(
-        &self,
-    ) -> Result<CompressedNode<legion::Entity, LabelIdentifier, Id::Ty>, ComponentError> {
-        let kind = self.0.get_component::<Id::Ty>()?;
-        if kind.is_spaces() {
-            let spaces = self.0.get_component::<LabelIdentifier>().unwrap();
-            return Ok(CompressedNode::Spaces(*spaces));
-        }
-        let a = self.0.get_component::<LabelIdentifier>();
-        let label: Option<LabelIdentifier> = a.ok().copied();
-        let children = self.children().map(|x| x.collect());
-        Ok(CompressedNode::new(
-            *kind,
-            label,
-            children.unwrap_or_default(),
-        ))
     }
 }
 

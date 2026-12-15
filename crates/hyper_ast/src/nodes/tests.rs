@@ -1,6 +1,5 @@
 use super::*;
-use crate::test_utils::simple_tree::{Ty, tree, tree_to_stores};
-use crate::types::{Tree as _, Typed, WithChildren};
+use crate::test_utils::simple_tree::{tree, tree_to_stores};
 
 // kind 32 is "spaces" in the simple_tree test utils
 const SPACES: u8 = 32;
@@ -172,113 +171,6 @@ fn escape_non_ascii_as_utf16() {
     assert_eq!(escape("é"), "\\u00E9");
     // outside of the BMP: surrogate pair
     assert_eq!(escape("😀"), "\\uD83D\\uDE00");
-}
-
-// endregion
-
-// region: CompressedNode
-
-type CNode = CompressedNode<u16, u16, Ty>;
-
-#[test]
-fn compressed_node_new_picks_the_smallest_variant() {
-    assert_eq!(CNode::new(Ty(1), None, vec![]), CNode::Type(Ty(1)));
-    assert_eq!(
-        CNode::new(Ty(1), Some(7), vec![]),
-        CNode::Label {
-            kind: Ty(1),
-            label: 7
-        }
-    );
-    assert_eq!(
-        CNode::new(Ty(1), None, vec![3, 4]),
-        CNode::Children2 {
-            kind: Ty(1),
-            children: [3, 4]
-        }
-    );
-    assert_eq!(
-        CNode::new(Ty(1), None, vec![3]),
-        CNode::Children {
-            kind: Ty(1),
-            children: vec![3].into()
-        }
-    );
-    assert_eq!(
-        CNode::new(Ty(1), None, vec![3, 4, 5]),
-        CNode::Children {
-            kind: Ty(1),
-            children: vec![3, 4, 5].into()
-        }
-    );
-}
-
-#[test]
-fn compressed_node_eq_distinguishes_variants() {
-    assert_ne!(CNode::Type(Ty(1)), CNode::Type(Ty(2)));
-    assert_ne!(
-        CNode::Type(Ty(1)),
-        CNode::Label {
-            kind: Ty(1),
-            label: 0
-        }
-    );
-    assert_eq!(CNode::Spaces(3), CNode::Spaces(3));
-    assert_ne!(CNode::Spaces(3), CNode::Spaces(4));
-}
-
-#[test]
-fn compressed_node_children_access() {
-    let two = CNode::new(Ty(1), None, vec![3, 4]);
-    let three = CNode::new(Ty(1), None, vec![3, 4, 5]);
-    let leaf = CNode::new(Ty(1), None, vec![]);
-
-    assert_eq!(two.child_count(), 2);
-    assert_eq!(three.child_count(), 3);
-    assert_eq!(leaf.child_count(), 0);
-
-    assert_eq!(two.child(&0), Some(3));
-    assert_eq!(two.child(&1), Some(4));
-    assert_eq!(two.child(&2), None);
-    assert_eq!(three.child(&2), Some(5));
-    assert_eq!(three.child(&3), None);
-    assert_eq!(leaf.child(&0), None);
-
-    assert_eq!(two.child_rev(&0), Some(4));
-    assert_eq!(two.child_rev(&1), Some(3));
-    assert_eq!(two.child_rev(&2), None);
-    assert_eq!(three.child_rev(&0), Some(5));
-    assert_eq!(three.child_rev(&2), Some(3));
-    assert_eq!(three.child_rev(&3), None);
-    assert_eq!(leaf.child_rev(&0), None);
-
-    let cs: Vec<u16> = three.children().unwrap().into();
-    assert_eq!(cs, vec![3, 4, 5]);
-    let cs: Vec<u16> = two.children().unwrap().into();
-    assert_eq!(cs, vec![3, 4]);
-    let cs: Vec<u16> = leaf.children().unwrap().into();
-    assert_eq!(cs, Vec::<u16>::new());
-}
-
-#[test]
-fn compressed_node_traits() {
-    use crate::types::Labeled;
-    let leaf = CNode::new(Ty(1), None, vec![]);
-    let labeled = CNode::new(Ty(2), Some(7), vec![]);
-    let inner = CNode::new(Ty(3), None, vec![3, 4]);
-
-    assert_eq!(leaf.get_type(), Ty(1));
-    assert_eq!(labeled.get_type(), Ty(2));
-    assert_eq!(inner.get_type(), Ty(3));
-
-    assert!(!leaf.has_children() && !leaf.has_label());
-    assert!(!labeled.has_children() && labeled.has_label());
-    assert!(inner.has_children() && !inner.has_label());
-
-    assert_eq!(leaf.try_get_label(), None);
-    assert_eq!(labeled.try_get_label(), Some(&7));
-    assert_eq!(inner.try_get_label(), None);
-    assert_eq!(labeled.get_label_unchecked(), &7);
 }
 
 // endregion

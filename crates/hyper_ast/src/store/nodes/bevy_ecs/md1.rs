@@ -1468,7 +1468,7 @@ mod exp_coprod2 {
 
     #[test]
     fn test_typed_get() {
-        let co1 = Product(42, Product(3.14, Product("Hello", CNil)));
+        let co1 = Product(42, Product(std::f32::consts::PI, Product("Hello", CNil)));
         let co1_as_i32: Option<&i32> = co1.get();
         dbg!(co1_as_i32);
         let co1_as_f32: Option<&f32> = co1.get();
@@ -1577,7 +1577,7 @@ mod exp_prod1 {
 
     #[test]
     fn test_typed_get() {
-        let co1 = Product(42, Product(3.14, Product("Hello", CNil)));
+        let co1 = Product(42, Product(std::f32::consts::PI, Product("Hello", CNil)));
         let co1_as_i32: &i32 = co1.get();
         dbg!(co1_as_i32);
         let co1_as_f32: &f32 = co1.get();
@@ -1686,7 +1686,7 @@ mod exp_prod2 {
 
     #[test]
     fn test_typed_get() {
-        let co1 = Product(42, Product(3.14, Product("Hello", CNil)));
+        let co1 = Product(42, Product(std::f32::consts::PI, Product("Hello", CNil)));
         let co1_as_i32: &i32 = co1.get();
         dbg!(co1_as_i32);
         let co1_as_f32: &f32 = co1.get();

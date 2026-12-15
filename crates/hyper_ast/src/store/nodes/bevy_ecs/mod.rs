@@ -12,6 +12,7 @@ pub(self) use primary::*;
 //                                     lossy
 //            for h <-|- size
 
+#[allow(unused)]
 mod md1;
 
 // mod md2;
@@ -19,7 +20,8 @@ mod md1;
 mod inner;
 
 pub use inner::{
-    HashedNodeRef, LangMark, NodeIdentifier, NodeStore, NodeStoreInner, PendingInsert, PreparedVacant,
+    HashedNodeRef, LangMark, NodeIdentifier, NodeStore, NodeStoreInner, PendingInsert,
+    PreparedVacant,
 };
 
 pub use bevy_ecs::component::Component;
@@ -28,6 +30,7 @@ pub mod dyn_builder;
 pub use inner::eq_node;
 pub use inner::eq_space;
 
+#[allow(unused)]
 mod md_sys_tree_size {
     use super::*;
 
@@ -59,6 +62,7 @@ mod md_sys_tree_size {
     }
 }
 
+#[allow(unused)]
 mod md_sys_byte_len {
     use super::*;
 
@@ -103,6 +107,7 @@ mod md_sys_byte_len {
     }
 }
 
+#[allow(unused)]
 mod md_sys_tree_hash {
     use crate::hashed::inner_node_hash;
     use crate::utils::{self, clamp_u64_to_u32};

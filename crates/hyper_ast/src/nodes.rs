@@ -7,14 +7,12 @@ pub trait RefContainer {
 
 pub type HashSize = u32;
 
-mod compressed;
 mod indented;
 mod pretty;
 mod simple;
 mod space;
 mod util;
 
-pub use compressed::CompressedNode;
 pub use indented::*;
 pub use pretty::*;
 pub use simple::*;

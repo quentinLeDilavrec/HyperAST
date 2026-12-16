@@ -168,6 +168,12 @@ fn bench_legion_ts_simp(
     group.finish();
 }
 
+backend!(
+    bench_append_only,
+    append_only,
+    hyperast_gen_ts_java::append_only::SimpleStores<TStore>
+);
+
 fn java_files(c: &mut Criterion) {
     let (repo, rev) = open();
     let files = read_java_files(&repo, &rev);
@@ -192,6 +198,7 @@ fn java_files(c: &mut Criterion) {
     bench_bevy(c, &files, &trees, bytes, Some(expected));
     bench_hecs(c, &files, &trees, bytes, Some(expected));
     bench_boxed(c, &files, &trees, bytes, Some(expected));
+    bench_append_only(c, &files, &trees, bytes, Some(expected));
 }
 
 criterion_group!(benches, java_files);

@@ -4,7 +4,6 @@ use crate::types::TypeStore;
 
 pub mod labels;
 pub mod nodes;
-// pub mod ecs; // TODO try a custom ecs ?
 
 pub struct SimpleStores<TS, NS = nodes::DefaultNodeStore, LS = labels::LabelStore> {
     pub label_store: LS,

@@ -20,6 +20,9 @@ mod test_hecs;
 #[cfg(feature = "impl")]
 mod test_boxed;
 
+#[cfg(feature = "impl")]
+mod test_append_only;
+
 mod test_cases;
 
 mod legion_ts_simp;

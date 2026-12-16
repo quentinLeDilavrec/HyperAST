@@ -20,7 +20,7 @@ use crate::types::{
 mod backends;
 #[cfg(feature = "hecs")]
 use backends::Hecs;
-use backends::{Backend, Bevy, Boxed, Legion, TestLang, build};
+use backends::{Append, Backend, Bevy, Boxed, Legion, TestLang, build};
 
 /// Description of a tree, independent of any backend.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -183,6 +183,8 @@ fn check(spec: Spec) {
     assert_eq!(l, b, "legion and bevy_ecs disagree");
     let x = check_backend(&mut Boxed::default(), |b| &b.0, &spec);
     assert_eq!(l, x, "legion and boxed_components disagree");
+    let ao = check_backend(&mut Append::default(), |b| &b.0, &spec);
+    assert_eq!(l, ao, "legion and append_only disagree");
     #[cfg(feature = "hecs")]
     {
         let h = check_backend(&mut Hecs::default(), |b| &b.0, &spec);

@@ -3,6 +3,7 @@
 //! thus nodes are subtrees.
 pub mod compo;
 
+pub mod append_only;
 #[cfg(feature = "bevy_ecs")]
 pub mod bevy_ecs;
 pub mod boxed_components;

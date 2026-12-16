@@ -9,6 +9,8 @@ pub mod hecs;
 #[cfg(feature = "impl")]
 pub mod boxed;
 #[cfg(feature = "impl")]
+pub mod append_only;
+#[cfg(feature = "impl")]
 pub mod legion_with_refs; // TODO rename and move to a module for construction
 
 #[cfg(feature = "legion")]

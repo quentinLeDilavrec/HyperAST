@@ -1,0 +1,143 @@
+//! Construction of the Java files of a commit in the different node store backends.
+//!
+//! This only exercises the git side (traversing the tree of a commit, reading blobs)
+//! and the per-file generators, directory subtrees are deliberately **not** built.
+//! It is the part of `construction_runtime` that is independent of the `RepositoryProcessor`
+//! and of the directory/build system processing, a first step to modularize `hyperast_vcs_git`.
+//!
+//! Groups:
+//! - `Git/read`: walking the tree of the commit and reading the blobs of the Java files.
+//! - `Files/<backend>`: constructing one subtree per file, each file in a fresh generator
+//!   (as the pipeline does) sharing the stores. The parsing is done beforehand.
+//!
+//! The input is selected with environment variables (defaults to the repository the other benchmarks use):
+//! - `HYPERAST_BENCH_REPO_PATH`: path of a local git repository,
+//! - `HYPERAST_BENCH_COMMIT`: revision to process (default `HEAD` with a path,
+//!   the pinned commit otherwise).
+use std::hint::black_box;
+
+use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
+use git2::{ObjectType, Repository, TreeWalkMode, TreeWalkResult};
+
+use hyperast_gen_ts_java::TStore;
+
+struct JavaFile {
+    name: String,
+    text: Vec<u8>,
+}
+
+fn open() -> (Repository, String) {
+    match std::env::var("HYPERAST_BENCH_REPO_PATH") {
+        Ok(path) => {
+            let rev = std::env::var("HYPERAST_BENCH_COMMIT").unwrap_or("HEAD".into());
+            (Repository::open(path).expect("a git repository"), rev)
+        }
+        Err(_) => {
+            let repo = hyperast_vcs_git::git::Forge::Github.repo("INRIA", "spoon");
+            let rev = std::env::var("HYPERAST_BENCH_COMMIT")
+                .unwrap_or("56e12a0c0e0e69ea70863011b4f4ca3305e0542b".into());
+            (repo.nofetch(), rev)
+        }
+    }
+}
+
+/// The git side: traverse the tree of the commit, and read the blobs of the Java files.
+fn read_java_files(repo: &Repository, rev: &str) -> Vec<JavaFile> {
+    let commit = repo.revparse_single(rev).unwrap().peel_to_commit().unwrap();
+    let tree = commit.tree().unwrap();
+    let mut files = vec![];
+    tree.walk(TreeWalkMode::PreOrder, |_, entry| {
+        if entry.kind() != Some(ObjectType::Blob) {
+            return TreeWalkResult::Ok;
+        }
+        let Some(name) = entry.name().filter(|n| n.ends_with(".java")) else {
+            return TreeWalkResult::Ok;
+        };
+        let blob = repo.find_blob(entry.id()).unwrap();
+        files.push(JavaFile {
+            name: name.to_string(),
+            text: blob.content().to_vec(),
+        });
+        TreeWalkResult::Ok
+    })
+    .unwrap();
+    files
+}
+
+/// Defines the benchmark of a backend from its java generator module and stores type.
+macro_rules! backend {
+    ($fn:ident, $gen:ident, $stores:ty) => {
+        fn $fn(c: &mut Criterion, files: &[JavaFile], trees: &[tree_sitter::Tree], bytes: u64) {
+            use hyperast_gen_ts_java::$gen::JavaTreeGen;
+            let mut group = c.benchmark_group(concat!("Files/", stringify!($gen)));
+            group.sample_size(10);
+            group.throughput(Throughput::Bytes(bytes));
+            group.bench_function("construct", |b| {
+                b.iter_batched(
+                    || (<$stores>::default(), Default::default()),
+                    |(mut stores, mut md_cache)| {
+                        let mut size = 0;
+                        for (f, t) in files.iter().zip(trees) {
+                            let mut gen_ = JavaTreeGen::new(&mut stores, &mut md_cache);
+                            let n = gen_.generate_file(f.name.as_bytes(), &f.text, t.walk());
+                            size += n.local.metrics.size;
+                        }
+                        // the stores are returned, they are dropped outside of the measurement
+                        (black_box(size), stores, md_cache)
+                    },
+                    BatchSize::PerIteration,
+                )
+            });
+            group.finish();
+        }
+    };
+}
+
+backend!(
+    bench_legion,
+    legion_with_refs,
+    hyperast::store::SimpleStores<TStore>
+);
+backend!(
+    bench_bevy,
+    bevy,
+    hyperast_gen_ts_java::bevy::SimpleStores<TStore>
+);
+backend!(
+    bench_hecs,
+    hecs,
+    hyperast_gen_ts_java::hecs::SimpleStores<TStore>
+);
+backend!(
+    bench_boxed,
+    boxed,
+    hyperast_gen_ts_java::boxed::SimpleStores<TStore>
+);
+
+fn java_files(c: &mut Criterion) {
+    let (repo, rev) = open();
+    let files = read_java_files(&repo, &rev);
+    let bytes: u64 = files.iter().map(|f| f.text.len() as u64).sum();
+    eprintln!("{} java files, {} bytes, at {}", files.len(), bytes, rev);
+
+    let mut group = c.benchmark_group("Git");
+    group.sample_size(10);
+    group.throughput(Throughput::Bytes(bytes));
+    group.bench_function("read", |b| {
+        b.iter(|| black_box(read_java_files(&repo, &rev).len()))
+    });
+    group.finish();
+
+    let language = hyperast_gen_ts_java::language();
+    let trees: Vec<_> = files
+        .iter()
+        .map(|f| hyperast::tree_gen::utils_ts::tree_sitter_parse(&f.text, &language))
+        .collect();
+    bench_legion(c, &files, &trees, bytes);
+    bench_bevy(c, &files, &trees, bytes);
+    bench_hecs(c, &files, &trees, bytes);
+    bench_boxed(c, &files, &trees, bytes);
+}
+
+criterion_group!(benches, java_files);
+criterion_main!(benches);

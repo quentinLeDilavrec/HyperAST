@@ -20,6 +20,30 @@ use crate::types::{LabelStore, WithHashs, WithStats};
 
 use super::Spec;
 
+/// Children are stored as `CS0<_, 1>`, `CS0<_, 2>` or `CS`, like the generators do
+/// (and `eq_node` must handle all of them).
+fn add_children<B, I>(b: &mut B, cs: &[I])
+where
+    B: crate::store::nodes::GatherAttrErazed,
+    I: 'static + Copy + Eq + Send + Sync,
+    CS<I>: crate::store::nodes::Compo,
+    CS0<I, 1>: crate::store::nodes::Compo,
+    CS0<I, 2>: crate::store::nodes::Compo,
+{
+    match cs {
+        [] => {}
+        [a] => {
+            b.add(CS0::<_, 1>([*a]));
+        }
+        [a, c] => {
+            b.add(CS0::<_, 2>([*a, *c]));
+        }
+        cs => {
+            b.add(CS(cs.to_vec().into_boxed_slice()));
+        }
+    }
+}
+
 /// Language marker shared by all the nodes built in tests.
 #[derive(Clone, Copy, ::bevy_ecs::component::Component)]
 pub struct TestLang;
@@ -205,9 +229,7 @@ impl Backend for Bevy {
         if let Some(l) = label {
             b.add(l);
         }
-        if !cs.is_empty() {
-            b.add(CS(cs.to_vec().into_boxed_slice()));
-        }
+        add_children(&mut b, cs);
         b.add(compo::Size(meta.size));
         b.add(compo::Height(meta.height));
         b.add(meta.hashs);
@@ -271,9 +293,7 @@ mod hecs_impl {
             if let Some(l) = label {
                 b.add(l);
             }
-            if !cs.is_empty() {
-                b.add(CS(cs.to_vec().into_boxed_slice()));
-            }
+            add_children(&mut b, cs);
             b.add(compo::Size(meta.size));
             b.add(compo::Height(meta.height));
             b.add(meta.hashs);
@@ -329,9 +349,7 @@ impl Backend for Boxed {
         if let Some(l) = label {
             b.add(l);
         }
-        if !cs.is_empty() {
-            b.add(CS(cs.to_vec().into_boxed_slice()));
-        }
+        add_children(&mut b, cs);
         b.add(compo::Size(meta.size));
         b.add(compo::Height(meta.height));
         b.add(meta.hashs);

@@ -211,8 +211,10 @@ pub fn eq_node<'a, K, L, I>(
 where
     K: Eq + Copy + Component,
     L: Eq + Copy + Component,
+    I: Eq,
     compo::CS<I>: Component,
-    [I]: Eq,
+    compo::CS0<I, 1>: Component,
+    compo::CS0<I, 2>: Component,
 {
     move |x: EntryRef| {
         if get::<K>(&x) != Some(kind) {
@@ -221,10 +223,25 @@ where
         if get::<L>(&x) != label_id {
             return false;
         }
-        match get::<compo::CS<I>>(&x) {
-            Some(compo::CS(cs)) => cs.as_ref() == children,
-            None => children.is_empty(),
-        }
+        eq_node_cs(children)(x)
+    }
+}
+
+/// Compares the children, which are stored as `CS0<_, 1>`, `CS0<_, 2>` or `CS` depending on their number,
+/// see `BasicAccumulator::add_primary`, same as `legion`'s `eq_node_cs`.
+#[inline]
+pub fn eq_node_cs<I>(children: &[I]) -> impl Fn(EntryRef) -> bool + '_
+where
+    I: Eq,
+    compo::CS<I>: Component,
+    compo::CS0<I, 1>: Component,
+    compo::CS0<I, 2>: Component,
+{
+    move |x: EntryRef| match children.len() {
+        0 => true,
+        1 => get::<compo::CS0<I, 1>>(&x).is_some_and(|cs| cs.0[..] == *children),
+        2 => get::<compo::CS0<I, 2>>(&x).is_some_and(|cs| cs.0[..] == *children),
+        _ => get::<compo::CS<I>>(&x).is_some_and(|cs| *cs.0 == *children),
     }
 }
 

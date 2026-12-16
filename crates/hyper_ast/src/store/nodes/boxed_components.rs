@@ -13,7 +13,7 @@ pub use inner::{
     HashedNodeRef, LangMark, NodeIdentifier, NodeStore, NodeStoreInner, PendingInsert,
     PreparedVacant,
 };
-pub use inner::{eq_node, eq_space};
+pub use inner::{eq_node, eq_node_cs, eq_space};
 
 /// Any component, see [`Compo`](crate::store::nodes::Compo)
 pub use crate::store::nodes::Compo as Component;

@@ -67,8 +67,32 @@ fn read_java_files(repo: &Repository, rev: &str) -> Vec<JavaFile> {
 /// Defines the benchmark of a backend from its java generator module and stores type.
 macro_rules! backend {
     ($fn:ident, $gen:ident, $stores:ty) => {
-        fn $fn(c: &mut Criterion, files: &[JavaFile], trees: &[tree_sitter::Tree], bytes: u64) {
+        fn $fn(
+            c: &mut Criterion,
+            files: &[JavaFile],
+            trees: &[tree_sitter::Tree],
+            bytes: u64,
+            expected: Option<usize>,
+        ) -> usize {
             use hyperast_gen_ts_java::$gen::JavaTreeGen;
+            // Sanity check, outside of the measurement: all backends must deduplicate the same way.
+            let nodes_count = {
+                let (mut stores, mut md_cache) = (<$stores>::default(), Default::default());
+                for (f, t) in files.iter().zip(trees) {
+                    let mut gen_ = JavaTreeGen::new(&mut stores, &mut md_cache);
+                    gen_.generate_file(f.name.as_bytes(), &f.text, t.walk());
+                }
+                stores.node_store.inner.len()
+            };
+            eprintln!("{}: {} unique nodes", stringify!($gen), nodes_count);
+            if let Some(expected) = expected {
+                assert_eq!(
+                    nodes_count,
+                    expected,
+                    "{} does not deduplicate like legion",
+                    stringify!($gen)
+                );
+            }
             let mut group = c.benchmark_group(concat!("Files/", stringify!($gen)));
             group.sample_size(10);
             group.throughput(Throughput::Bytes(bytes));
@@ -89,6 +113,7 @@ macro_rules! backend {
                 )
             });
             group.finish();
+            nodes_count
         }
     };
 }
@@ -162,11 +187,11 @@ fn java_files(c: &mut Criterion) {
         .iter()
         .map(|f| hyperast::tree_gen::utils_ts::tree_sitter_parse(&f.text, &language))
         .collect();
-    bench_legion(c, &files, &trees, bytes);
+    let expected = bench_legion(c, &files, &trees, bytes, None);
     bench_legion_ts_simp(c, &files, &trees, bytes);
-    bench_bevy(c, &files, &trees, bytes);
-    bench_hecs(c, &files, &trees, bytes);
-    bench_boxed(c, &files, &trees, bytes);
+    bench_bevy(c, &files, &trees, bytes, Some(expected));
+    bench_hecs(c, &files, &trees, bytes, Some(expected));
+    bench_boxed(c, &files, &trees, bytes, Some(expected));
 }
 
 criterion_group!(benches, java_files);

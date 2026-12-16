@@ -114,6 +114,35 @@ backend!(
     hyperast_gen_ts_java::boxed::SimpleStores<TStore>
 );
 
+/// `legion_ts_simp`, the generic tree-sitter generator (no metadata cache, bare extra).
+fn bench_legion_ts_simp(
+    c: &mut Criterion,
+    files: &[JavaFile],
+    trees: &[tree_sitter::Tree],
+    bytes: u64,
+) {
+    use hyperast_gen_ts_java::legion_ts_simp::JavaTreeGen;
+    let mut group = c.benchmark_group("Files/legion_ts_simp");
+    group.sample_size(10);
+    group.throughput(Throughput::Bytes(bytes));
+    group.bench_function("construct", |b| {
+        b.iter_batched(
+            hyperast::store::SimpleStores::<TStore>::default,
+            |mut stores| {
+                let mut size = 0;
+                for (f, t) in files.iter().zip(trees) {
+                    let mut gen_ = JavaTreeGen::bare(&mut stores);
+                    let n = gen_.generate_file(f.name.as_bytes(), &f.text, t.walk());
+                    size += n.local.metrics.size;
+                }
+                (black_box(size), stores)
+            },
+            BatchSize::PerIteration,
+        )
+    });
+    group.finish();
+}
+
 fn java_files(c: &mut Criterion) {
     let (repo, rev) = open();
     let files = read_java_files(&repo, &rev);
@@ -134,6 +163,7 @@ fn java_files(c: &mut Criterion) {
         .map(|f| hyperast::tree_gen::utils_ts::tree_sitter_parse(&f.text, &language))
         .collect();
     bench_legion(c, &files, &trees, bytes);
+    bench_legion_ts_simp(c, &files, &trees, bytes);
     bench_bevy(c, &files, &trees, bytes);
     bench_hecs(c, &files, &trees, bytes);
     bench_boxed(c, &files, &trees, bytes);

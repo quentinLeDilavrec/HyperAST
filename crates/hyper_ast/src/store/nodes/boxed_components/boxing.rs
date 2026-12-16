@@ -1,66 +1,21 @@
-use std::any::Any;
-#[derive(Clone, Copy, Debug)]
-pub struct CommitProcessorHandle(std::any::TypeId);
-pub struct ErasedMap<V = Box<dyn ErasableComponent>>(
-    std::collections::HashMap<std::any::TypeId, V>,
-);
-impl<V> Default for ErasedMap<V> {
-    fn default() -> Self {
-        Self(Default::default())
-    }
-}
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 
-unsafe impl<V> Send for ErasedMap<V> {}
-unsafe impl<V> Sync for ErasedMap<V> {}
+/// The components of a node, at most one per type.
+#[derive(Default)]
+pub struct ErasedMap(HashMap<TypeId, Box<dyn Any + Send + Sync>>);
 
-// Should not need to be public
-pub trait ErasableComponent: Any + ToErasedComponent {}
-pub trait ToErasedComponent {
-    fn to_erasable_processor(self: Box<Self>) -> Box<dyn ErasableComponent>;
-    fn as_mut_any(&mut self) -> &mut dyn Any;
-    fn as_any(&self) -> &dyn Any;
-}
+impl ErasedMap {
+    /// Replaces the component of the same type, if any.
+    pub fn insert<T: 'static + Send + Sync>(&mut self, component: T) {
+        self.0.insert(TypeId::of::<T>(), Box::new(component));
+    }
 
-// todo use downcast-rs
-impl<T: ErasableComponent> ToErasedComponent for T {
-    fn to_erasable_processor(self: Box<Self>) -> Box<dyn ErasableComponent> {
-        self
+    pub fn get<T: 'static + Send + Sync>(&self) -> Option<&T> {
+        self.0.get(&TypeId::of::<T>())?.downcast_ref()
     }
-    fn as_mut_any(&mut self) -> &mut dyn Any {
-        self
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-impl<T> ErasableComponent for T where T: Any {}
 
-#[allow(unused)]
-// NOTE crazy good stuff for complex component handling
-// a column oriented layout would allow this scheme to truly shine
-impl ErasedMap<Box<dyn ErasableComponent>> {
-    pub fn by_id_mut(
-        &mut self,
-        id: &CommitProcessorHandle,
-    ) -> Option<&mut (dyn ErasableComponent + 'static)> {
-        self.0.get_mut(&id.0).map(|x| x.as_mut())
-    }
-    pub fn by_id(&self, id: &CommitProcessorHandle) -> Option<&(dyn ErasableComponent + 'static)> {
-        self.0.get(&id.0).map(|x| x.as_ref())
-    }
-    pub fn mut_or_default<T: 'static + ToErasedComponent + Default + Send + Sync>(
-        &mut self,
-    ) -> &mut T {
-        let r = self
-            .0
-            .entry(std::any::TypeId::of::<T>())
-            .or_insert_with(|| Box::new(T::default()).to_erasable_processor());
-        let r = r.as_mut();
-        let r = <dyn Any>::downcast_mut(r.as_mut_any());
-        r.unwrap()
-    }
-    pub fn get<T: 'static + ToErasedComponent + Send + Sync>(&self) -> Option<&T> {
-        let r = self.0.get(&std::any::TypeId::of::<T>())?;
-        <dyn Any>::downcast_ref(r.as_any())
+    pub fn has<T: 'static + Send + Sync>(&self) -> bool {
+        self.0.contains_key(&TypeId::of::<T>())
     }
 }

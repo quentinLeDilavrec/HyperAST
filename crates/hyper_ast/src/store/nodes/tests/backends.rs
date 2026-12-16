@@ -14,7 +14,7 @@ use crate::hashed::{
 use crate::store::SimpleStores;
 use crate::store::defaults::LabelIdentifier;
 use crate::store::nodes::compo::{self, CS, CS0};
-use crate::store::nodes::{bevy_ecs as bevy_store, legion as legion_store};
+use crate::store::nodes::{bevy_ecs as bevy_store, boxed_components as boxed_store, legion as legion_store};
 use crate::test_utils::simple_tree::{TStore, Ty};
 use crate::types::{LabelStore, WithHashs, WithStats};
 
@@ -281,3 +281,61 @@ mod hecs_impl {
         }
     }
 }
+
+// ---------------- boxed_components
+
+pub type BoxedStores = SimpleStores<TStore, boxed_store::NodeStore>;
+
+pub struct Boxed(pub BoxedStores);
+
+impl Default for Boxed {
+    fn default() -> Self {
+        Self(SimpleStores {
+            label_store: Default::default(),
+            node_store: Default::default(),
+            type_store: std::marker::PhantomData,
+        })
+    }
+}
+
+impl Backend for Boxed {
+    type Id = boxed_store::NodeIdentifier;
+
+    fn intern_label(&mut self, l: &str) -> LabelIdentifier {
+        self.0.label_store.get_or_insert(l)
+    }
+
+    fn meta(&self, id: Self::Id) -> Meta {
+        meta_of(&crate::types::lending::NodeStore::resolve(
+            &self.0.node_store,
+            &id,
+        ))
+    }
+
+    fn insert(
+        &mut self,
+        ty: Ty,
+        label: Option<LabelIdentifier>,
+        cs: &[Self::Id],
+        meta: &Meta,
+    ) -> Self::Id {
+        let eq = boxed_store::eq_node(&ty, label.as_ref(), cs);
+        let pending = self.0.node_store.prepare_insertion(&meta.hashs.syntax, eq);
+        if let Some(id) = pending.occupied_id() {
+            return id;
+        }
+        let mut b = boxed_store::dyn_builder::EntityBuilder::with_lang(TestLang);
+        b.add(ty);
+        if let Some(l) = label {
+            b.add(l);
+        }
+        if !cs.is_empty() {
+            b.add(CS(cs.to_vec().into_boxed_slice()));
+        }
+        b.add(compo::Size(meta.size));
+        b.add(compo::Height(meta.height));
+        b.add(meta.hashs);
+        pending.vacant().insert_built(b.build())
+    }
+}
+

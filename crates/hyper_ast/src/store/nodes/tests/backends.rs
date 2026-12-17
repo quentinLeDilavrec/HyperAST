@@ -360,11 +360,11 @@ impl Backend for Boxed {
 // ---------------- append_only
 
 
-pub type AppendStores = SimpleStores<TStore, append_store::NodeStore>;
+pub type AppendStores<P> = SimpleStores<TStore, append_store::NodeStore<P>>;
 
-pub struct Append(pub AppendStores);
+pub struct Append<P: append_store::Policy>(pub AppendStores<P>);
 
-impl Default for Append {
+impl<P: append_store::Policy> Default for Append<P> {
     fn default() -> Self {
         Self(SimpleStores {
             label_store: Default::default(),
@@ -374,7 +374,7 @@ impl Default for Append {
     }
 }
 
-impl Backend for Append {
+impl<P: append_store::Policy> Backend for Append<P> {
     type Id = append_store::NodeIdentifier;
 
     fn intern_label(&mut self, l: &str) -> LabelIdentifier {
@@ -400,7 +400,7 @@ impl Backend for Append {
         if let Some(id) = pending.occupied_id() {
             return id;
         }
-        let mut b = append_store::dyn_builder::EntityBuilder::with_lang(TestLang);
+        let mut b = append_store::dyn_builder::EntityBuilder::<P>::with_lang(TestLang);
         b.add(ty);
         if let Some(l) = label {
             b.add(l);

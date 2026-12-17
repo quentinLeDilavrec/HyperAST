@@ -1,13 +1,25 @@
 //! Runtime defined entity for the `append_only` backend,
 //! the counterpart of [`legion::dyn_builder`](crate::store::nodes::legion::dyn_builder).
 
+use std::marker::PhantomData;
+
 use super::LangMark;
-use super::world::{Item, World, new_column};
+use super::storage::{Policy, VecPolicy};
+use super::world::{Item, World};
 use crate::store::nodes::{Compo, GatherAttrErazed};
 
-#[derive(Default)]
-pub struct EntityBuilder {
+pub struct EntityBuilder<P = VecPolicy> {
     items: Vec<Item>,
+    _p: PhantomData<P>,
+}
+
+impl<P> Default for EntityBuilder<P> {
+    fn default() -> Self {
+        Self {
+            items: vec![],
+            _p: PhantomData,
+        }
+    }
 }
 
 pub struct BuiltEntity {
@@ -22,7 +34,7 @@ impl std::fmt::Debug for BuiltEntity {
     }
 }
 
-impl EntityBuilder {
+impl<P: Policy> EntityBuilder<P> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -37,11 +49,7 @@ impl EntityBuilder {
 
     /// See [`GatherAttrErazed::add`]
     pub fn add<T: Compo>(&mut self, component: T) -> &mut Self {
-        self.items.push(Item {
-            ty: std::any::TypeId::of::<T>(),
-            value: Box::new(component),
-            new_column: new_column::<T>,
-        });
+        self.items.push(Item::new::<P, T>(component));
         self
     }
 
@@ -50,14 +58,14 @@ impl EntityBuilder {
     }
 }
 
-impl GatherAttrErazed for EntityBuilder {
+impl<P: Policy> GatherAttrErazed for EntityBuilder<P> {
     fn add<T: Compo>(&mut self, component: T) -> &mut Self {
         EntityBuilder::add(self, component)
     }
 }
 
 impl BuiltEntity {
-    pub(super) fn spawn(self, world: &mut World) -> super::AppendId {
+    pub(super) fn spawn<P: Policy>(self, world: &mut World<P>) -> super::AppendId {
         world.spawn(self.items)
     }
 }

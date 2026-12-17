@@ -32,10 +32,10 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
-use append_only::NodeStore;
+use append_only::{NodeStore, Policy, VecPolicy};
 use hyperast::store::nodes::{append_only, compo};
 
-pub type SimpleStores<TS> = hyperast::store::SimpleStores<TS, NodeStore>;
+pub type SimpleStores<TS, P = VecPolicy> = hyperast::store::SimpleStores<TS, NodeStore<P>>;
 
 pub type NodeIdentifier = hyperast::store::nodes::append_only::NodeIdentifier;
 
@@ -213,16 +213,16 @@ pub(crate) fn should_get_hidden_nodes() -> bool {
 }
 
 /// Implements [ZippedTreeGen] to offer a visitor for Java generation
-impl<'stores, 'cache, TS, More, const HIDDEN_NODES: bool> ZippedTreeGen
-    for JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, HIDDEN_NODES>
+impl<'stores, 'cache, P: Policy, TS, More, const HIDDEN_NODES: bool> ZippedTreeGen
+    for JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, HIDDEN_NODES>
 where
     TS: JavaEnabledTypeStore + 'static + hyperast::types::RoleStore<Role = Role, IdF = u16>,
     TS::Ty: Component,
-    More: tree_gen::Prepro<SimpleStores<TS>>
-        + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
+    More: tree_gen::Prepro<SimpleStores<TS, P>>
+        + tree_gen::PreproTSG<SimpleStores<TS, P>, Acc = Acc<More::Scope>>,
 {
     // type Node1 = SimpleNode1<NodeIdentifier, String>;
-    type Stores = SimpleStores<TS>;
+    type Stores = SimpleStores<TS, P>;
     type Text = [u8];
     type Node<'b> = TNode<'b>;
     type TreeCursor<'b> = TTreeCursor<'b, HIDDEN_NODES>;
@@ -401,10 +401,10 @@ pub fn tree_sitter_parse(text: &[u8]) -> tree_sitter::Tree {
     hyperast::tree_gen::utils_ts::tree_sitter_parse(text, &crate::language())
 }
 
-impl<'stores, 'cache, TS: JavaEnabledTypeStore, X>
-    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, NoOpMore<X, Acc>, true>
+impl<'stores, 'cache, P: Policy, TS: JavaEnabledTypeStore, X>
+    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, NoOpMore<X, Acc>, true>
 {
-    pub fn new(stores: &'stores mut SimpleStores<TS>, md_cache: &'cache mut MDCache) -> Self {
+    pub fn new(stores: &'stores mut SimpleStores<TS, P>, md_cache: &'cache mut MDCache) -> Self {
         Self {
             line_break: "\n".as_bytes().to_vec(),
             stores,
@@ -415,10 +415,10 @@ impl<'stores, 'cache, TS: JavaEnabledTypeStore, X>
     }
 }
 
-impl<'stores, 'cache, TS, More> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, true> {
+impl<'stores, 'cache, P: Policy, TS, More> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, true> {
     pub fn without_hidden_nodes(
         self,
-    ) -> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, false> {
+    ) -> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, false> {
         JavaTreeGen {
             line_break: self.line_break,
             stores: self.stores,
@@ -429,11 +429,11 @@ impl<'stores, 'cache, TS, More> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS
     }
 }
 
-impl<'stores, 'cache, TS: JavaEnabledTypeStore + 'static, More>
-    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, true>
+impl<'stores, 'cache, P: Policy, TS: JavaEnabledTypeStore + 'static, More>
+    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, true>
 {
     pub fn with_preprocessing(
-        stores: &'stores mut SimpleStores<TS>,
+        stores: &'stores mut SimpleStores<TS, P>,
         md_cache: &'cache mut MDCache,
         more: More,
     ) -> Self {
@@ -447,13 +447,13 @@ impl<'stores, 'cache, TS: JavaEnabledTypeStore + 'static, More>
     }
 }
 
-impl<'stores, 'cache, TS: JavaEnabledTypeStore + 'static, More, const HIDDEN_NODES: bool>
-    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, HIDDEN_NODES>
+impl<'stores, 'cache, P: Policy, TS: JavaEnabledTypeStore + 'static, More, const HIDDEN_NODES: bool>
+    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, HIDDEN_NODES>
 {
     pub fn with_more<M>(
         self,
         more: M,
-    ) -> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, M, HIDDEN_NODES> {
+    ) -> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, M, HIDDEN_NODES> {
         JavaTreeGen {
             line_break: self.line_break,
             stores: self.stores,
@@ -474,15 +474,15 @@ impl<'stores, 'cache, TS: JavaEnabledTypeStore + 'static, More, const HIDDEN_NOD
     }
 }
 
-impl<'stores, 'cache, TS, More, const HIDDEN_NODES: bool>
-    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, HIDDEN_NODES>
+impl<'stores, 'cache, P: Policy, TS, More, const HIDDEN_NODES: bool>
+    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, HIDDEN_NODES>
 where
     TS: JavaEnabledTypeStore<Ty2 = Type>
         + 'static
         + hyperast::types::RoleStore<Role = Role, IdF = u16>,
     TS::Ty: Component,
-    More: tree_gen::Prepro<SimpleStores<TS>>
-        + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
+    More: tree_gen::Prepro<SimpleStores<TS, P>>
+        + tree_gen::PreproTSG<SimpleStores<TS, P>, Acc = Acc<More::Scope>>,
 {
     pub(crate) fn make_space(
         &mut self,
@@ -519,7 +519,7 @@ where
         let compressed_node = if let Some(id) = insertion.occupied_id() {
             id
         } else {
-            let mut b = dyn_builder::EntityBuilder::with_lang(crate::types::Lang);
+            let mut b = dyn_builder::EntityBuilder::<P>::with_lang(crate::types::Lang);
             b.add(interned_kind);
             b.add(compo::BytesLen(spacing.len().try_into().unwrap()));
             b.add(spacing_id);
@@ -601,13 +601,13 @@ where
     }
 }
 
-impl<'stores, 'cache, TS, More, const HIDDEN_NODES: bool> TreeGen
-    for JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS>, More, HIDDEN_NODES>
+impl<'stores, 'cache, P: Policy, TS, More, const HIDDEN_NODES: bool> TreeGen
+    for JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, HIDDEN_NODES>
 where
     TS: JavaEnabledTypeStore + 'static + hyperast::types::RoleStore<Role = Role, IdF = u16>,
     TS::Ty: Component,
-    More: tree_gen::Prepro<SimpleStores<TS>>
-        + tree_gen::PreproTSG<SimpleStores<TS>, Acc = Acc<More::Scope>>,
+    More: tree_gen::Prepro<SimpleStores<TS, P>>
+        + tree_gen::PreproTSG<SimpleStores<TS, P>, Acc = Acc<More::Scope>>,
 {
     type Acc = Acc<More::Scope>;
     type Global = Global<'stores>;
@@ -661,7 +661,7 @@ where
                 unimplemented!("for now use the legion builder if you need preprocessing scripts");
             }
 
-            let mut dyn_builder = dyn_builder::EntityBuilder::with_lang(crate::types::Lang);
+            let mut dyn_builder = dyn_builder::EntityBuilder::<P>::with_lang(crate::types::Lang);
             dyn_builder.add(compo::BytesLen(byte_len));
 
             let current_role = Option::take(&mut acc.role.current);

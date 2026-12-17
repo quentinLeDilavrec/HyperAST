@@ -8,53 +8,72 @@ use crate::utils::make_hash;
 use super::world::{self, World};
 use crate::store::nodes::Compo as Component;
 use super::AppendId;
+use super::storage::{Policy, VecPolicy};
 
-#[derive(Default)]
-pub struct NodeStore {
+pub struct NodeStore<P: Policy = VecPolicy> {
     dedup: hashbrown::HashMap<NodeIdentifier, (), ()>,
     #[doc(hidden)]
-    pub inner: NodeStoreInner,
+    pub inner: NodeStoreInner<P>,
 }
 
-#[derive(Default)]
-pub struct NodeStoreInner {
+pub struct NodeStoreInner<P: Policy = VecPolicy> {
     #[cfg(feature = "subtree-stats")]
     stats: crate::store::nodes::NodeStoreStats,
-    internal: World,
+    internal: World<P>,
     hasher: DefaultHashBuilder,
 }
 
-impl crate::types::NStore for NodeStoreInner {
+impl<P: Policy> Default for NodeStore<P> {
+    fn default() -> Self {
+        Self {
+            dedup: Default::default(),
+            inner: Default::default(),
+        }
+    }
+}
+
+impl<P: Policy> Default for NodeStoreInner<P> {
+    fn default() -> Self {
+        Self {
+            #[cfg(feature = "subtree-stats")]
+            stats: Default::default(),
+            internal: Default::default(),
+            hasher: Default::default(),
+        }
+    }
+}
+
+impl<P: Policy> crate::types::NStore for NodeStoreInner<P> {
     type IdN = NodeIdentifier;
     type Idx = u16;
 }
 
-impl<'a> crate::types::lending::NLending<'a, NodeIdentifier> for NodeStoreInner {
-    type N = HashedNodeRef<'a, NodeIdentifier>;
+impl<'a, P: Policy> crate::types::lending::NLending<'a, NodeIdentifier> for NodeStoreInner<P> {
+    type N = HashedNodeRef<'a, NodeIdentifier, P>;
 }
 
-impl crate::types::lending::NodeStore<NodeIdentifier> for NodeStoreInner {
+impl<P: Policy> crate::types::lending::NodeStore<NodeIdentifier> for NodeStoreInner<P> {
     fn resolve(
         &self,
         id: &NodeIdentifier,
     ) -> <Self as crate::types::lending::NLending<'_, NodeIdentifier>>::N {
         self.internal
             .entry(*id)
-            .map(|x| HashedNodeRef::new(x))
+            .map(|x| HashedNodeRef::<NodeIdentifier, P>::new(x))
             .unwrap()
     }
 }
 
-impl crate::types::NStore for &NodeStoreInner {
+impl<P: Policy> crate::types::NStore for &NodeStoreInner<P> {
     type IdN = NodeIdentifier;
     type Idx = u16;
 }
 
-impl<'a> crate::types::lending::NLending<'a, NodeIdentifier> for &NodeStoreInner {
-    type N = HashedNodeRef<'a, NodeIdentifier>;
+impl<'a, P: Policy> crate::types::lending::NLending<'a, NodeIdentifier> for &NodeStoreInner<P> {
+    type N = HashedNodeRef<'a, NodeIdentifier, P>;
 }
 
-impl crate::types::lending::NodeStore<NodeIdentifier> for &NodeStoreInner {
+impl<P: Policy> crate::types::lending::NodeStore<NodeIdentifier> for &NodeStoreInner<P> {
     fn resolve(
         &self,
         id: &NodeIdentifier,
@@ -63,7 +82,7 @@ impl crate::types::lending::NodeStore<NodeIdentifier> for &NodeStoreInner {
     }
 }
 
-impl NodeStoreInner {
+impl<P: Policy> NodeStoreInner<P> {
     pub fn len(&self) -> usize {
         self.internal.len()
     }
@@ -75,16 +94,16 @@ impl NodeStoreInner {
 
 // ------ NodeStore Impls
 
-impl crate::types::NStore for NodeStore {
+impl<P: Policy> crate::types::NStore for NodeStore<P> {
     type IdN = NodeIdentifier;
     type Idx = u16;
 }
 
-impl<'a> crate::types::lending::NLending<'a, NodeIdentifier> for NodeStore {
-    type N = HashedNodeRef<'a, NodeIdentifier>;
+impl<'a, P: Policy> crate::types::lending::NLending<'a, NodeIdentifier> for NodeStore<P> {
+    type N = HashedNodeRef<'a, NodeIdentifier, P>;
 }
 
-impl crate::types::lending::NodeStore<NodeIdentifier> for NodeStore {
+impl<P: Policy> crate::types::lending::NodeStore<NodeIdentifier> for NodeStore<P> {
     fn resolve(
         &self,
         id: &NodeIdentifier,
@@ -93,18 +112,18 @@ impl crate::types::lending::NodeStore<NodeIdentifier> for NodeStore {
     }
 }
 
-impl crate::types::NStoreRefAssoc for NodeStore {
-    type S = NodeStoreInner;
+impl<P: Policy> crate::types::NStoreRefAssoc for NodeStore<P> {
+    type S = NodeStoreInner<P>;
 }
 
 // ------ Construction supports
 
-impl NodeStore {
-    pub fn prepare_insertion<'a, Eq: Fn(EntryRef) -> bool, V: std::hash::Hash>(
+impl<P: Policy> NodeStore<P> {
+    pub fn prepare_insertion<'a, Eq: Fn(EntryRef<P>) -> bool, V: std::hash::Hash>(
         &'a mut self,
         hashable: &V,
         eq: Eq,
-    ) -> PendingInsert<'a> {
+    ) -> PendingInsert<'a, P> {
         let Self {
             dedup,
             inner: NodeStoreInner {
@@ -121,7 +140,7 @@ impl NodeStore {
 
     /// uses the dyn builder see [`super::dyn_builder::EntityBuilder`]
     pub fn insert_built_after_prepare(
-        PreparedVacant(vacant, (hash, inner)): PreparedVacant<'_>,
+        PreparedVacant(vacant, (hash, inner)): PreparedVacant<'_, P>,
         components: super::dyn_builder::BuiltEntity,
     ) -> NodeIdentifier {
         let symbol = components.spawn(&mut inner.internal);
@@ -131,14 +150,14 @@ impl NodeStore {
     fn finish_insert(
         vacant: crate::compat::hash_map::RawVacantEntryMut<'_, NodeIdentifier, (), ()>,
         hash: u64,
-        inner: &NodeStoreInner,
+        inner: &NodeStoreInner<P>,
         symbol: NodeIdentifier,
     ) -> NodeIdentifier {
         let hasher = |id: &NodeIdentifier| {
-            let node: HashedNodeRef<'_, NodeIdentifier> = inner
+            let node: HashedNodeRef<'_, NodeIdentifier, P> = inner
                 .internal
                 .entry(*id)
-                .map(|x| HashedNodeRef::new(x))
+                .map(|x| HashedNodeRef::<NodeIdentifier, P>::new(x))
                 .unwrap();
             make_hash(&inner.hasher, &node)
         };
@@ -147,23 +166,23 @@ impl NodeStore {
 }
 
 /// A dedup slot that is known to be vacant, see [`PendingInsert::vacant`]
-pub struct PreparedVacant<'a>(
+pub struct PreparedVacant<'a, P: Policy = VecPolicy>(
     pub crate::compat::hash_map::RawVacantEntryMut<'a, NodeIdentifier, (), ()>,
-    pub (u64, &'a mut NodeStoreInner),
+    pub (u64, &'a mut NodeStoreInner<P>),
 );
 
-impl<'a> PreparedVacant<'a> {
+impl<'a, P: Policy> PreparedVacant<'a, P> {
     pub fn insert_built(self, components: super::dyn_builder::BuiltEntity) -> NodeIdentifier {
-        NodeStore::insert_built_after_prepare(self, components)
+        NodeStore::<P>::insert_built_after_prepare(self, components)
     }
 }
 
-pub struct PendingInsert<'a>(
+pub struct PendingInsert<'a, P: Policy = VecPolicy>(
     crate::compat::hash_map::RawEntryMut<'a, NodeIdentifier, (), ()>,
-    (u64, &'a mut NodeStoreInner),
+    (u64, &'a mut NodeStoreInner<P>),
 );
 
-impl<'a> PendingInsert<'a> {
+impl<'a, P: Policy> PendingInsert<'a, P> {
     pub fn occupied_id(&self) -> Option<NodeIdentifier> {
         match &self.0 {
             hashbrown::hash_map::RawEntryMut::Occupied(occupied) => Some(*occupied.key()),
@@ -171,13 +190,13 @@ impl<'a> PendingInsert<'a> {
         }
     }
 
-    pub fn resolve<T>(&self, id: NodeIdentifier) -> HashedNodeRef<'_, T> {
+    pub fn resolve<T>(&self, id: NodeIdentifier) -> HashedNodeRef<'_, T, P> {
         (self.1.1.internal.entry(id))
-            .map(|x| HashedNodeRef::new(x))
+            .map(|x| HashedNodeRef::<T, P>::new(x))
             .unwrap()
     }
 
-    pub fn occupied(&'a self) -> Option<(NodeIdentifier, (u64, &'a NodeStoreInner))> {
+    pub fn occupied(&'a self) -> Option<(NodeIdentifier, (u64, &'a NodeStoreInner<P>))> {
         match &self.0 {
             hashbrown::hash_map::RawEntryMut::Occupied(occupied) => {
                 Some((*occupied.key(), (self.1.0, self.1.1)))
@@ -186,7 +205,7 @@ impl<'a> PendingInsert<'a> {
         }
     }
 
-    pub fn vacant(self) -> PreparedVacant<'a> {
+    pub fn vacant(self) -> PreparedVacant<'a, P> {
         match self.0 {
             hashbrown::hash_map::RawEntryMut::Vacant(vacant) => PreparedVacant(vacant, self.1),
             _ => panic!("only call this if occupied_id() returns None"),
@@ -195,11 +214,11 @@ impl<'a> PendingInsert<'a> {
 }
 
 #[inline]
-pub fn eq_node<'a, K, L, I>(
+pub fn eq_node<'a, P: Policy, K, L, I>(
     kind: &'a K,
     label_id: Option<&'a L>,
     children: &'a [I],
-) -> impl Fn(EntryRef) -> bool + 'a
+) -> impl Fn(EntryRef<P>) -> bool + 'a
 where
     K: Eq + Copy + Component,
     L: Eq + Copy + Component,
@@ -208,11 +227,11 @@ where
     compo::CS0<I, 1>: Component,
     compo::CS0<I, 2>: Component,
 {
-    move |x: EntryRef| {
-        if get::<K>(&x) != Some(kind) {
+    move |x: EntryRef<P>| {
+        if get::<P, K>(&x) != Some(kind) {
             return false;
         }
-        if get::<L>(&x) != label_id {
+        if get::<P, L>(&x) != label_id {
             return false;
         }
         eq_node_cs(children)(x)
@@ -222,43 +241,43 @@ where
 /// Compares the children, which are stored as `CS0<_, 1>`, `CS0<_, 2>` or `CS` depending on their number,
 /// see `BasicAccumulator::add_primary`, same as `legion`'s `eq_node_cs`.
 #[inline]
-pub fn eq_node_cs<I>(children: &[I]) -> impl Fn(EntryRef) -> bool + '_
+pub fn eq_node_cs<P: Policy, I>(children: &[I]) -> impl Fn(EntryRef<P>) -> bool + '_
 where
     I: Eq,
     compo::CS<I>: Component,
     compo::CS0<I, 1>: Component,
     compo::CS0<I, 2>: Component,
 {
-    move |x: EntryRef| match children.len() {
+    move |x: EntryRef<P>| match children.len() {
         0 => true,
-        1 => get::<compo::CS0<I, 1>>(&x).is_some_and(|cs| cs.0[..] == *children),
-        2 => get::<compo::CS0<I, 2>>(&x).is_some_and(|cs| cs.0[..] == *children),
-        _ => get::<compo::CS<I>>(&x).is_some_and(|cs| *cs.0 == *children),
+        1 => get::<P, compo::CS0<I, 1>>(&x).is_some_and(|cs| cs.0[..] == *children),
+        2 => get::<P, compo::CS0<I, 2>>(&x).is_some_and(|cs| cs.0[..] == *children),
+        _ => get::<P, compo::CS<I>>(&x).is_some_and(|cs| *cs.0 == *children),
     }
 }
 
 #[inline]
-pub fn eq_space<'a, K, L>(kind: &'a K, label_id: &'a L) -> impl Fn(EntryRef) -> bool + 'a
+pub fn eq_space<'a, P: Policy, K, L>(kind: &'a K, label_id: &'a L) -> impl Fn(EntryRef<P>) -> bool + 'a
 where
     K: Eq + Copy + Component,
     L: Eq + Copy + Component,
 {
-    move |x: EntryRef| get::<K>(&x) == Some(kind) && get::<L>(&x) == Some(label_id)
+    move |x: EntryRef<P>| get::<P, K>(&x) == Some(kind) && get::<P, L>(&x) == Some(label_id)
 }
 
 // ------------elem.rs------------
 
 pub type NodeIdentifier = AppendId;
 
-pub type EntryRef<'a> = world::EntryRef<'a>;
+pub type EntryRef<'a, P = VecPolicy> = world::EntryRef<'a, P>;
 
-fn get<'s, T: Component>(e: &'s EntryRef<'_>) -> Option<&'s T> {
+fn get<'s, P: Policy, T: Component>(e: &'s EntryRef<'_, P>) -> Option<&'s T> {
     e.get::<T>()
 }
 
 #[repr(transparent)]
-pub struct HashedNodeRef<'a, T = NodeIdentifier>(
-    pub(super) EntryRef<'a>,
+pub struct HashedNodeRef<'a, T = NodeIdentifier, P: Policy = VecPolicy>(
+    pub(super) EntryRef<'a, P>,
     std::marker::PhantomData<T>,
 );
 
@@ -276,33 +295,33 @@ impl crate::types::NodeId for NodeIdentifier {
     }
 }
 
-impl<'a, T> HashedNodeRef<'a, T> {
-    pub fn new(entry: EntryRef<'a>) -> Self {
+impl<'a, T, P: Policy> HashedNodeRef<'a, T, P> {
+    pub fn new(entry: EntryRef<'a, P>) -> Self {
         HashedNodeRef(entry, std::marker::PhantomData)
     }
 
     /// Borrows a component of the node, if present.
     pub fn get<C: Component>(&self) -> Option<&C> {
-        get(&self.0)
+        get::<P, C>(&self.0)
     }
 }
 
-impl<Id> PartialEq for HashedNodeRef<'_, Id> {
+impl<Id, P: Policy> PartialEq for HashedNodeRef<'_, Id, P> {
     fn eq(&self, other: &Self) -> bool {
         self.0.id() == other.0.id()
     }
 }
 
-impl<Id> Eq for HashedNodeRef<'_, Id> {}
+impl<Id, P: Policy> Eq for HashedNodeRef<'_, Id, P> {}
 
-impl<Id> std::hash::Hash for HashedNodeRef<'_, Id> {
+impl<Id, P: Policy> std::hash::Hash for HashedNodeRef<'_, Id, P> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         use crate::hashed::SyntaxNodeHashsKinds;
         crate::types::WithHashs::hash(self, SyntaxNodeHashsKinds::default()).hash(state)
     }
 }
 
-impl<Id> std::fmt::Debug for HashedNodeRef<'_, Id> {
+impl<Id, P: Policy> std::fmt::Debug for HashedNodeRef<'_, Id, P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("append_only::HashedNodeRef")
             .field(&self.0.id())
@@ -310,17 +329,17 @@ impl<Id> std::fmt::Debug for HashedNodeRef<'_, Id> {
     }
 }
 
-impl<'a, T> crate::types::Node for HashedNodeRef<'a, T> {}
+impl<'a, T, P: Policy> crate::types::Node for HashedNodeRef<'a, T, P> {}
 
-impl<'a, T: crate::types::NodeId> crate::types::Stored for HashedNodeRef<'a, T> {
+impl<'a, T: crate::types::NodeId, P: Policy> crate::types::Stored for HashedNodeRef<'a, T, P> {
     type TreeId = T;
 }
 
-impl<'a, T: crate::types::NodeId> crate::types::CLending<'a, u16, T::IdN> for HashedNodeRef<'_, T> {
+impl<'a, T: crate::types::NodeId, P: Policy> crate::types::CLending<'a, u16, T::IdN> for HashedNodeRef<'_, T, P> {
     type Children = crate::types::ChildrenSlice<'a, T::IdN>;
 }
 
-impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>> HashedNodeRef<'a, T> {
+impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>, P: Policy> HashedNodeRef<'a, T, P> {
     pub fn cs(&self) -> Option<crate::types::LendC<'_, Self, u16, NodeIdentifier>> {
         self.get::<compo::CS<NodeIdentifier>>()
             .map(|x| (*x.0).into())
@@ -335,8 +354,8 @@ impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>> HashedNodeRef<'a, T> {
     }
 }
 
-impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::WithChildren
-    for HashedNodeRef<'a, T>
+impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>, P: Policy> crate::types::WithChildren
+    for HashedNodeRef<'a, T, P>
 {
     type ChildIdx = u16;
 
@@ -372,17 +391,23 @@ impl<'a, T: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::WithChildr
     }
 }
 
-impl<'a, Id> crate::store::nodes::ErasedHolder for HashedNodeRef<'a, Id> {
-    fn unerase_ref<T: 'static + Send + Sync>(&self, tid: std::any::TypeId) -> Option<&T> {
+impl<'a, Id, P: Policy> crate::store::nodes::ErasedHolder for HashedNodeRef<'a, Id, P> {
+    unsafe fn unerase_ref_unchecked<T: 'static + crate::store::nodes::Compo>(
+        &self,
+        tid: std::any::TypeId,
+    ) -> Option<&T> {
         if tid == std::any::TypeId::of::<T>() {
             self.0.get::<T>()
         } else {
             None
         }
     }
+    fn unerase_ref<T: 'static + Send + Sync>(&self, _tid: std::any::TypeId) -> Option<&T> {
+        unreachable!()
+    }
 }
 
-impl<'a, T> crate::types::Labeled for HashedNodeRef<'a, T> {
+impl<'a, T, P: Policy> crate::types::Labeled for HashedNodeRef<'a, T, P> {
     type Label = LabelIdentifier;
 
     fn get_label_unchecked(&self) -> &LabelIdentifier {
@@ -395,8 +420,8 @@ impl<'a, T> crate::types::Labeled for HashedNodeRef<'a, T> {
     }
 }
 
-impl<'a, Id: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::Tree
-    for HashedNodeRef<'a, Id>
+impl<'a, Id: crate::types::NodeId<IdN = NodeIdentifier>, P: Policy> crate::types::Tree
+    for HashedNodeRef<'a, Id, P>
 {
     fn has_children(&self) -> bool {
         self.cs()
@@ -411,7 +436,7 @@ impl<'a, Id: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::Tree
 
 // ------------more.rs------------
 
-impl<'a, T> crate::types::WithHashs for HashedNodeRef<'a, T> {
+impl<'a, T, P: Policy> crate::types::WithHashs for HashedNodeRef<'a, T, P> {
     type HK = crate::hashed::SyntaxNodeHashsKinds;
     type HP = crate::nodes::HashSize;
 
@@ -436,7 +461,7 @@ impl LangMark {
     }
 }
 
-impl<Id> crate::store::nodes::PolyglotHolder for HashedNodeRef<'_, Id> {
+impl<Id, P: Policy> crate::store::nodes::PolyglotHolder for HashedNodeRef<'_, Id, P> {
     fn lang_id(&self) -> crate::store::nodes::LangId {
         let m = self
             .get::<LangMark>()
@@ -449,7 +474,7 @@ impl<Id> crate::store::nodes::PolyglotHolder for HashedNodeRef<'_, Id> {
     }
 }
 
-impl<T> crate::types::WithStats for HashedNodeRef<'_, T> {
+impl<T, P: Policy> crate::types::WithStats for HashedNodeRef<'_, T, P> {
     fn size(&self) -> usize {
         self.get::<compo::Size>()
             .and_then(|x| x.0.to_usize())
@@ -469,7 +494,7 @@ impl<T> crate::types::WithStats for HashedNodeRef<'_, T> {
     }
 }
 
-impl<T> HashedNodeRef<'_, T> {
+impl<T, P: Policy> HashedNodeRef<'_, T, P> {
     pub fn size_no_spaces(&self) -> usize {
         self.get::<compo::SizeNoSpaces>()
             .and_then(|x| x.0.to_usize())
@@ -477,14 +502,14 @@ impl<T> HashedNodeRef<'_, T> {
     }
 }
 
-impl<T> crate::types::WithSerialization for HashedNodeRef<'_, T> {
+impl<T, P: Policy> crate::types::WithSerialization for HashedNodeRef<'_, T, P> {
     fn try_bytes_len(&self) -> Option<usize> {
         self.get::<compo::BytesLen>()
             .map(|x| x.0.to_usize().unwrap())
     }
 }
 
-impl<T> crate::types::WithPrecompQueries for HashedNodeRef<'_, T> {
+impl<T, P: Policy> crate::types::WithPrecompQueries for HashedNodeRef<'_, T, P> {
     fn wont_match_given_precomputed_queries(&self, needed: u16) -> bool {
         if needed == 0 {
             return false;
@@ -496,8 +521,8 @@ impl<T> crate::types::WithPrecompQueries for HashedNodeRef<'_, T> {
     }
 }
 
-impl<T: crate::types::NodeId<IdN = NodeIdentifier>> crate::types::WithRoles
-    for HashedNodeRef<'_, T>
+impl<T: crate::types::NodeId<IdN = NodeIdentifier>, P: Policy> crate::types::WithRoles
+    for HashedNodeRef<'_, T, P>
 {
     /// Actually `at` works as a structural offset when hidden children can hold fields.
     fn role_at<Role: 'static + Copy + Sync + Send>(&self, at: u16) -> Option<Role> {

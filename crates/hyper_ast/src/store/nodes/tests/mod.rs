@@ -183,8 +183,15 @@ fn check(spec: Spec) {
     assert_eq!(l, b, "legion and bevy_ecs disagree");
     let x = check_backend(&mut Boxed::default(), |b| &b.0, &spec);
     assert_eq!(l, x, "legion and boxed_components disagree");
-    let ao = check_backend(&mut Append::default(), |b| &b.0, &spec);
-    assert_eq!(l, ao, "legion and append_only disagree");
+    use crate::store::nodes::append_only::storage as policy;
+    let ao = check_backend(&mut Append::<policy::VecPolicy>::default(), |b| &b.0, &spec);
+    assert_eq!(l, ao, "legion and append_only/vec disagree");
+    let ao = check_backend(&mut Append::<policy::PackedPolicy>::default(), |b| &b.0, &spec);
+    assert_eq!(l, ao, "legion and append_only/packed disagree");
+    let ao = check_backend(&mut Append::<policy::PlainPolicy>::default(), |b| &b.0, &spec);
+    assert_eq!(l, ao, "legion and append_only/plain disagree");
+    let ao = check_backend(&mut Append::<policy::InterleavedPolicy>::default(), |b| &b.0, &spec);
+    assert_eq!(l, ao, "legion and append_only/interleaved disagree");
     #[cfg(feature = "hecs")]
     {
         let h = check_backend(&mut Hecs::default(), |b| &b.0, &spec);

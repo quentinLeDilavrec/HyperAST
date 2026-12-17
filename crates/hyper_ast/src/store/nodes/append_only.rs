@@ -11,6 +11,7 @@
 pub mod dyn_builder;
 mod inner;
 mod world;
+pub mod storage;
 
 pub use inner::{
     HashedNodeRef, LangMark, NodeIdentifier, NodeStore, NodeStoreInner, PendingInsert,
@@ -19,6 +20,7 @@ pub use inner::{
 pub use inner::{eq_node, eq_node_cs, eq_space};
 
 pub use world::AppendId;
+pub use storage::{Col, Policy, VecPolicy};
 
 /// Any component, see [`Compo`](crate::store::nodes::Compo)
 pub use crate::store::nodes::Compo as Component;

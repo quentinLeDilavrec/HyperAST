@@ -66,7 +66,7 @@ fn read_java_files(repo: &Repository, rev: &str) -> Vec<JavaFile> {
 
 /// Defines the benchmark of a backend from its java generator module and stores type.
 macro_rules! backend {
-    ($fn:ident, $gen:ident, $stores:ty) => {
+    ($fn:ident, $gen:ident, $stores:ty, $name:expr) => {
         fn $fn(
             c: &mut Criterion,
             files: &[JavaFile],
@@ -84,16 +84,16 @@ macro_rules! backend {
                 }
                 stores.node_store.inner.len()
             };
-            eprintln!("{}: {} unique nodes", stringify!($gen), nodes_count);
+            eprintln!("{}: {} unique nodes", $name, nodes_count);
             if let Some(expected) = expected {
                 assert_eq!(
                     nodes_count,
                     expected,
                     "{} does not deduplicate like legion",
-                    stringify!($gen)
+                    $name
                 );
             }
-            let mut group = c.benchmark_group(concat!("Files/", stringify!($gen)));
+            let mut group = c.benchmark_group(format!("Files/{}", $name));
             group.sample_size(10);
             group.throughput(Throughput::Bytes(bytes));
             group.bench_function("construct", |b| {
@@ -118,26 +118,10 @@ macro_rules! backend {
     };
 }
 
-backend!(
-    bench_legion,
-    legion_with_refs,
-    hyperast::store::SimpleStores<TStore>
-);
-backend!(
-    bench_bevy,
-    bevy,
-    hyperast_gen_ts_java::bevy::SimpleStores<TStore>
-);
-backend!(
-    bench_hecs,
-    hecs,
-    hyperast_gen_ts_java::hecs::SimpleStores<TStore>
-);
-backend!(
-    bench_boxed,
-    boxed,
-    hyperast_gen_ts_java::boxed::SimpleStores<TStore>
-);
+backend!(bench_legion, legion_with_refs, hyperast::store::SimpleStores<TStore>, "legion_with_refs");
+backend!(bench_bevy, bevy, hyperast_gen_ts_java::bevy::SimpleStores<TStore>, "bevy");
+backend!(bench_hecs, hecs, hyperast_gen_ts_java::hecs::SimpleStores<TStore>, "hecs");
+backend!(bench_boxed, boxed, hyperast_gen_ts_java::boxed::SimpleStores<TStore>, "boxed");
 
 /// `legion_ts_simp`, the generic tree-sitter generator (no metadata cache, bare extra).
 fn bench_legion_ts_simp(
@@ -168,11 +152,22 @@ fn bench_legion_ts_simp(
     group.finish();
 }
 
-backend!(
-    bench_append_only,
-    append_only,
-    hyperast_gen_ts_java::append_only::SimpleStores<TStore>
-);
+
+macro_rules! append_policy {
+    ($fn:ident, $p:ty, $name:literal) => {
+        backend!(
+            $fn,
+            append_only,
+            hyperast_gen_ts_java::append_only::SimpleStores<TStore, $p>,
+            $name
+        );
+    };
+}
+use hyperast::store::nodes::append_only::storage as policy;
+append_policy!(bench_append_vec, policy::VecPolicy, "append_only/vec");
+append_policy!(bench_append_packed, policy::PackedPolicy, "append_only/packed");
+append_policy!(bench_append_plain, policy::PlainPolicy, "append_only/plain");
+append_policy!(bench_append_interleaved, policy::InterleavedPolicy, "append_only/interleaved");
 
 fn java_files(c: &mut Criterion) {
     let (repo, rev) = open();
@@ -198,7 +193,9 @@ fn java_files(c: &mut Criterion) {
     bench_bevy(c, &files, &trees, bytes, Some(expected));
     bench_hecs(c, &files, &trees, bytes, Some(expected));
     bench_boxed(c, &files, &trees, bytes, Some(expected));
-    bench_append_only(c, &files, &trees, bytes, Some(expected));
+    for f in [bench_append_vec, bench_append_packed, bench_append_plain, bench_append_interleaved] {
+        f(c, &files, &trees, bytes, Some(expected));
+    }
 }
 
 criterion_group!(benches, java_files);

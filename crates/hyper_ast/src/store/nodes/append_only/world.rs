@@ -1,6 +1,9 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 
+use super::storage::{Col, Policy};
+use crate::store::nodes::Compo;
+
 /// The location of an entity, never changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AppendId {
@@ -14,77 +17,67 @@ impl std::fmt::Display for AppendId {
     }
 }
 
-/// A column of components of the same type.
-pub(super) trait Column: Any + Send + Sync {
-    fn as_any(&self) -> &dyn Any;
-    fn push_any(&mut self, value: Box<dyn Any + Send + Sync>);
+type Store = Box<dyn Any + Send + Sync>;
+
+/// An item of an entity being inserted, with the type erased operations of its column.
+pub(super) struct Item {
+    pub(super) ty: TypeId,
+    pub(super) value: Box<dyn Any + Send + Sync>,
+    pub(super) new_store: fn() -> Store,
+    pub(super) add_archetype: fn(&mut dyn Any, u32),
+    pub(super) push: fn(&mut dyn Any, u32, Box<dyn Any + Send + Sync>),
 }
 
-impl<T: 'static + Send + Sync> Column for Vec<T> {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn push_any(&mut self, value: Box<dyn Any + Send + Sync>) {
-        match value.downcast::<T>() {
-            Ok(v) => self.push(*v),
-            Err(_) => unreachable!("a column only receives its own type"),
+impl Item {
+    pub(super) fn new<P: Policy, T: Compo>(value: T) -> Self {
+        Item {
+            ty: TypeId::of::<T>(),
+            value: Box::new(value),
+            new_store: || Box::new(P::Col::<T>::default()),
+            add_archetype: |s, a| s.downcast_mut::<P::Col<T>>().unwrap().add_archetype(a),
+            push: |s, a, v| {
+                let v = *v.downcast::<T>().unwrap_or_else(|_| unreachable!());
+                s.downcast_mut::<P::Col<T>>().unwrap().push(a, v)
+            },
         }
     }
 }
 
-pub(super) type NewColumn = fn() -> Box<dyn Column>;
-
-pub(super) fn new_column<T: 'static + Send + Sync>() -> Box<dyn Column> {
-    Box::new(Vec::<T>::new())
-}
-
-/// The entities with the same set of component types.
-pub(super) struct Archetype {
-    /// sorted
-    types: Box<[TypeId]>,
-    columns: Box<[Box<dyn Column>]>,
+struct Archetype {
+    /// component type, and index of its store
+    slots: Box<[(TypeId, u32)]>,
     len: u32,
 }
 
-impl Archetype {
-    #[inline]
-    pub(super) fn column<T: 'static>(&self) -> Option<&Vec<T>> {
-        let t = TypeId::of::<T>();
-        // archetypes only have a few component types, scanning is faster than a map
-        let i = self.types.iter().position(|x| *x == t)?;
-        self.columns[i].as_any().downcast_ref()
-    }
-
-    #[inline]
-    pub(super) fn has<T: 'static>(&self) -> bool {
-        self.types.contains(&TypeId::of::<T>())
-    }
-}
-
-/// An item of an entity being inserted.
-pub(super) struct Item {
-    pub(super) ty: TypeId,
-    pub(super) value: Box<dyn Any + Send + Sync>,
-    pub(super) new_column: NewColumn,
-}
-
-#[derive(Default)]
-pub(super) struct World {
+pub(super) struct World<P> {
+    /// one per component type, for all the archetypes
+    stores: Vec<(TypeId, Store)>,
     archetypes: Vec<Archetype>,
     layouts: HashMap<Box<[TypeId]>, u32>,
     len: usize,
+    _p: std::marker::PhantomData<P>,
 }
 
-impl World {
+impl<P> Default for World<P> {
+    fn default() -> Self {
+        Self {
+            stores: vec![],
+            archetypes: vec![],
+            layouts: Default::default(),
+            len: 0,
+            _p: Default::default(),
+        }
+    }
+}
+
+impl<P: Policy> World<P> {
     pub(super) fn len(&self) -> usize {
         self.len
     }
 
     /// Appends an entity, a component added twice is replaced by the last one.
     pub(super) fn spawn(&mut self, mut items: Vec<Item>) -> AppendId {
-        // stable, such that the last of the duplicates is the last of the run
-        items.sort_by_key(|i| i.ty);
+        items.sort_by_key(|i| i.ty); // stable
         let mut sorted: Vec<Item> = Vec::with_capacity(items.len());
         for i in items {
             match sorted.last_mut() {
@@ -95,58 +88,91 @@ impl World {
         let types: Box<[TypeId]> = sorted.iter().map(|i| i.ty).collect();
         let a = match self.layouts.get(&types) {
             Some(a) => *a,
-            None => {
-                let a = u32::try_from(self.archetypes.len()).expect("too many archetypes");
-                let columns = sorted.iter().map(|i| (i.new_column)()).collect();
-                self.archetypes.push(Archetype {
-                    types: types.clone(),
-                    columns,
-                    len: 0,
-                });
-                self.layouts.insert(types, a);
-                a
-            }
+            None => self.new_archetype(types, &sorted),
         };
         let arch = &mut self.archetypes[a as usize];
-        for (c, i) in arch.columns.iter_mut().zip(sorted) {
-            c.push_any(i.value);
+        for (item, (_, s)) in sorted.into_iter().zip(arch.slots.iter()) {
+            (item.push)(&mut *self.stores[*s as usize].1, a, item.value);
         }
         let index = arch.len;
         arch.len += 1;
         self.len += 1;
-        AppendId { archetype: a, index }
+        AppendId {
+            archetype: a,
+            index,
+        }
+    }
+
+    fn new_archetype(&mut self, types: Box<[TypeId]>, sorted: &[Item]) -> u32 {
+        let a = u32::try_from(self.archetypes.len()).expect("too many archetypes");
+        let mut slots = vec![];
+        for i in sorted {
+            let s = match self.stores.iter().position(|(t, _)| *t == i.ty) {
+                Some(s) => s,
+                None => {
+                    self.stores.push((i.ty, (i.new_store)()));
+                    self.stores.len() - 1
+                }
+            };
+            (i.add_archetype)(&mut *self.stores[s].1, a);
+            slots.push((i.ty, s as u32));
+        }
+        self.archetypes.push(Archetype {
+            slots: slots.into(),
+            len: 0,
+        });
+        self.layouts.insert(types, a);
+        a
     }
 
     #[inline]
-    pub(super) fn entry(&self, id: AppendId) -> Option<EntryRef<'_>> {
+    pub(super) fn entry(&self, id: AppendId) -> Option<EntryRef<'_, P>> {
         let arch = self.archetypes.get(id.archetype as usize)?;
         (id.index < arch.len).then_some(EntryRef {
+            world: self,
             archetype: arch,
             id,
         })
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct EntryRef<'a> {
+pub struct EntryRef<'a, P> {
+    world: &'a World<P>,
     archetype: &'a Archetype,
     id: AppendId,
 }
 
-impl<'a> EntryRef<'a> {
+impl<P> Clone for EntryRef<'_, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<P> Copy for EntryRef<'_, P> {}
+
+impl<'a, P: Policy> EntryRef<'a, P> {
     pub fn id(&self) -> AppendId {
         self.id
     }
 
     #[inline]
-    pub fn get<T: 'static + Send + Sync>(&self) -> Option<&'a T> {
+    fn slot<T: 'static>(&self) -> Option<u32> {
+        let t = TypeId::of::<T>();
+        // archetypes only have a few component types, scanning is faster than a map
         self.archetype
-            .column::<T>()
-            .map(|c| &c[self.id.index as usize])
+            .slots
+            .iter()
+            .find_map(|(x, s)| (*x == t).then_some(*s))
     }
 
     #[inline]
-    pub fn has<T: 'static + Send + Sync>(&self) -> bool {
-        self.archetype.has::<T>()
+    pub fn get<T: Compo>(&self) -> Option<&'a T> {
+        let s = self.slot::<T>()?;
+        let col = self.world.stores[s as usize].1.downcast_ref::<P::Col<T>>()?;
+        col.get(self.id.archetype, self.id.index)
+    }
+
+    #[inline]
+    pub fn has<T: Compo>(&self) -> bool {
+        self.slot::<T>().is_some()
     }
 }

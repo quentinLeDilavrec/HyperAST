@@ -18,7 +18,8 @@ log = "0.4.6"
 
 # # store
 legion = { workspace = true, features = [
-    "internals"
+    "internals",
+    "strided",
 ], optional = true }
 bitvec = { version = "1.0.1", features = ["serde"] }
 string-interner = { version = "0.18.0", optional = true }

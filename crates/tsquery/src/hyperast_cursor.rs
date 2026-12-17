@@ -380,7 +380,7 @@ where
         if t.is_directory() {
             return Symbol::END;
         }
-        Symbol::from_type(t)
+        crate::symbol_from_type(t)
     }
 
     fn is_named(&self) -> bool {

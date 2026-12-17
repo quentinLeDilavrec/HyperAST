@@ -328,7 +328,7 @@ impl IncHasher {
     }
 }
 impl IncHasher {
-    fn inc<'a>(&'a mut self, inc_v: &mut Vec<u64>) -> &'a mut std::hash::DefaultHasher {
+    fn inc<'a>(&'a mut self, _inc_v: &mut Vec<u64>) -> &'a mut std::hash::DefaultHasher {
         // TODO debug to enable skipping some intermediate hashing
         // if self.1 % PrecomputedPatterns::INTERM == 1 {
         //     inc_v.push(self.0.clone().finish());

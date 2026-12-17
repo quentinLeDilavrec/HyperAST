@@ -195,7 +195,7 @@ impl CaptureId {
     // fn one() -> Self {
     //     Self(1)
     // }
-    pub(crate) fn to_usize(self) -> usize {
+    pub fn to_usize(self) -> usize {
         self.0 as usize
     }
 }
@@ -250,7 +250,7 @@ impl<Node> Captures<Node> {
     pub fn iter(&self) -> impl Iterator<Item = &Capture<Node>> {
         self.0.iter()
     }
-    pub(crate) fn captures(&self) -> &[Capture<Node>] {
+    pub fn captures(&self) -> &[Capture<Node>] {
         &self.0
     }
 
@@ -508,12 +508,21 @@ impl Symbol {
     pub const END: Symbol = Symbol(0);
     pub const WILDCARD_SYMBOL: Symbol = Symbol(0);
 
-    pub(crate) fn to_usize(self) -> usize {
+    pub fn to_usize(self) -> usize {
         self.0 as usize
     }
 
     pub fn is_error(&self) -> bool {
         self == &Self::ERROR || self == &Self::_ERROR
+    }
+
+    /// Wraps a raw grammar symbol id.
+    pub const fn from_u16(symbol: u16) -> Self {
+        Symbol(symbol)
+    }
+
+    pub const fn to_u16(self) -> u16 {
+        self.0
     }
 
     pub(crate) fn from_ts_symbol(symbol: tree_sitter::ffi::TSSymbol) -> Self {
@@ -522,13 +531,5 @@ impl Symbol {
 
     pub(crate) fn symbol_name(self, query: &crate::Query) -> Option<&str> {
         crate::query::symbol_name(query, self.0)
-    }
-}
-
-#[cfg(feature = "hyperast")]
-impl Symbol {
-    pub fn from_type<Ty: 'static + hyperast::types::HyperType>(ty: Ty) -> Self {
-        use hyperast::types::LangRef;
-        Symbol(ty.get_lang().to_u16(ty))
     }
 }

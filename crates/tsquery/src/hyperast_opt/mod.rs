@@ -109,7 +109,7 @@ use cursor_utils::{kind, resolve};
 
 pub fn symbol<HAST: HyperAST>(stores: &HAST, id: HAST::IdN) -> Symbol {
     let t = stores.resolve_type(&id);
-    Symbol::from_type(t)
+    crate::symbol_from_type(t)
 }
 
 pub fn is_visible<HAST: HyperAST>(stores: &HAST, k: <HAST::TS as TypeStore>::Ty) -> bool {

@@ -4672,19 +4672,12 @@ dependencies = [
 name = "hyperast_tsquery"
 version = "0.5.0"
 dependencies = [
- "cc",
  "hyperast",
- "libtest-mimic",
  "log",
  "num",
- "object",
- "pretty_assertions",
- "ref-cast",
- "regex",
  "tree-sitter",
  "tree-sitter-graph",
- "tree-sitter-java 0.21.0",
- "tree-sitter-query",
+ "tsq-runner",
 ]
 
 [[package]]
@@ -11021,6 +11014,23 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "tsq-runner"
+version = "0.5.0"
+dependencies = [
+ "cc",
+ "libtest-mimic",
+ "log",
+ "num",
+ "object",
+ "pretty_assertions",
+ "ref-cast",
+ "regex",
+ "tree-sitter",
+ "tree-sitter-java 0.21.0",
+ "tree-sitter-query",
+]
 
 [[package]]
 name = "ttf-parser"

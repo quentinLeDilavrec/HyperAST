@@ -184,7 +184,7 @@ where
         assert_eq!(t, self.stores.resolve_type(&s.node()));
         assert_eq!(
             self.pos.misc_stacks.errors.bit(self.pos.stack.len() - 1),
-            Symbol::from_type(t) == Symbol::ERROR
+            crate::symbol_from_type(t) == Symbol::ERROR
         );
 
         self.pos.misc_stacks.errors.bit(self.pos.stack.len() - 1)
@@ -293,7 +293,7 @@ where
         // dbg!(n.child_count());
 
         if k.is_supertype() {
-            let symbol = Symbol::from_type(k);
+            let symbol = crate::symbol_from_type(k);
             supertypes.push(symbol);
         }
 

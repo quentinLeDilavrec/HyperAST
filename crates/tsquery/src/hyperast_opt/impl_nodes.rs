@@ -176,7 +176,7 @@ where
         if t.is_directory() {
             return Symbol::END; // not sure about what would be the best fallback
         }
-        Symbol::from_type(t)
+        crate::symbol_from_type(t)
     }
 
     fn is_named(&self) -> bool {

@@ -4,6 +4,7 @@ members = [
     "crates/hyper_ast",
     "crates/hyper_diff",
     "lib/polyglot",
+    "lib/tsq-runner",
     "crates/tsquery",
     "gen/tree-sitter/*",
     "lib/egui_addon",
@@ -33,6 +34,7 @@ default-members = [
     "benchmark_diffs",
     "lib/egui_addon",
     "lib/polyglot",
+    "lib/tsq-runner",
     "crates/tsquery",
 ]
 

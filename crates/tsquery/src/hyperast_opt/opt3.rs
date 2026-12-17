@@ -179,7 +179,7 @@ where
         let k = decomp_t!(HAST::TS, &n);
 
         if k.is_supertype() {
-            let symbol = Symbol::from_type(k);
+            let symbol = crate::symbol_from_type(k);
             supertypes.push(symbol);
         }
 

@@ -92,8 +92,8 @@ fn collect_tests() -> Result<Vec<Trial>, Box<dyn Error>> {
     Ok(tests)
 }
 
-fn check_compilation(q: &str, lang: hyperast_tsquery::Language, ir: &str) -> Result<(), Failed> {
-    let q = hyperast_tsquery::Query::new(q, lang).unwrap();
+fn check_compilation(q: &str, lang: tsq_runner::Language, ir: &str) -> Result<(), Failed> {
+    let q = tsq_runner::Query::new(q, lang).unwrap();
     let q = q.to_string();
     if q != ir {
         let msg = pretty_assertions::StrComparison::new(ir, &q).to_string();

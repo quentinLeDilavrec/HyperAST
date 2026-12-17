@@ -217,7 +217,7 @@ fn main() {
 
     let Some((include, src)) = locate_tree_sitter_sources() else {
         println!(
-            "cargo:warning=hyperast_tsquery: could not find tree-sitter's C sources, \
+            "cargo:warning=tsq_runner: could not find tree-sitter's C sources, \
              the layout of the mirrored C structs is NOT checked"
         );
         fs::write(&generated, "// layout check skipped, no C sources found\n").unwrap();

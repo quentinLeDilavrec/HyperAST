@@ -458,7 +458,7 @@ where
     &'acc Acc: tree_gen::WithLabel,
 {
     fn symbol(&self) -> Symbol {
-        Symbol::from_type(self.kind())
+        crate::symbol_from_type(self.kind())
     }
 
     fn is_named(&self) -> bool {

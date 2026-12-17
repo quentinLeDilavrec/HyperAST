@@ -35,11 +35,8 @@ impl TextPredicateCapture {
                 *a = capture_map[a.to_usize()];
             }
         };
-        match self {
-            TextPredicateCapture::EqCapture(_, a, _, _) => {
-                *a = capture_map[a.to_usize()];
-            }
-            _ => (),
+        if let TextPredicateCapture::EqCapture(_, a, _, _) = self {
+            *a = capture_map[a.to_usize()];
         };
     }
 }

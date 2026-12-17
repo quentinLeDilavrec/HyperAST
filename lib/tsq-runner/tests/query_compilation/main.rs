@@ -60,11 +60,9 @@ fn collect_tests() -> Result<Vec<Trial>, Box<dyn Error>> {
 
             let lang = query.file_stem().unwrap().to_str().unwrap();
 
-            let q_content = fs::read_to_string(&query).map_err(|e| Box::new(e))?;
+            let q_content = fs::read_to_string(&query).map_err(Box::new)?;
 
-            let language = if lang == "tsq" {
-                tree_sitter_query::language()
-            } else if lang == "tsq2" {
+            let language = if lang == "tsq" || lang == "tsq2" {
                 tree_sitter_query::language()
             } else {
                 return Err(format!("no corresponding language: {lang}").into());

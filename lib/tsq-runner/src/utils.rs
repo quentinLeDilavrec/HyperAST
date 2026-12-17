@@ -130,6 +130,7 @@ impl SafeUpcast<u32> for u16 {
     }
 }
 
+#[allow(clippy::len_without_is_empty)] // public trait; adding `is_empty` would be an API change
 pub trait ArrayStr {
     fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_>;
     fn len(&self) -> usize;
@@ -204,7 +205,7 @@ where
     Self: Clone,
 {
     fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        Box::new(self.clone().map(|s| *s))
+        Box::new(self.clone().copied())
     }
 
     fn len(&self) -> usize {
@@ -242,7 +243,7 @@ impl ArrayStr for Vec<String> {
 
 impl ArrayStr for Vec<&str> {
     fn iter(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        Box::new(<[&str]>::iter(self).map(|s| *s))
+        Box::new(<[&str]>::iter(self).copied())
     }
 
     fn len(&self) -> usize {

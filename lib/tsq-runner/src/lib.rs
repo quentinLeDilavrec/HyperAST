@@ -33,9 +33,9 @@ pub use indexed::PatternId;
 pub use indexed::Symbol;
 
 use std::borrow::Borrow;
+use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::ops::Deref;
-use std::{collections::VecDeque, usize};
 
 pub use utils::ArrayStr;
 pub use utils::ZeroSepArrayStr;

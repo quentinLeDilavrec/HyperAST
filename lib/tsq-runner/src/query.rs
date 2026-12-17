@@ -505,6 +505,7 @@ impl PrecomputedPatterns {
         // TODO add eq impl to avoid collisions
     }
 
+    #[allow(clippy::if_same_then_else)] // WIP: branches after `return` are not yet implemented
     fn matches_aux(
         &self,
         stepid: StepId,
@@ -554,7 +555,6 @@ impl PrecomputedPatterns {
                     // should probably break
                 } else if step.is_pass_through() {
                 } else if step.is_dead_end() {
-                } else {
                 }
             } else {
                 if id != stepid {
@@ -1029,9 +1029,11 @@ impl Query {
                     i as u32,
                     std::ptr::addr_of_mut!(length),
                 );
-                (length > 0)
-                    .then(|| std::slice::from_raw_parts(raw_predicates, length as usize))
-                    .unwrap_or_default()
+                if length > 0 {
+                    std::slice::from_raw_parts(raw_predicates, length as usize)
+                } else {
+                    Default::default()
+                }
             };
 
             let byte_offset = unsafe { ffi::ts_query_start_byte_for_pattern(ptr.0, i as u32) };
@@ -1272,6 +1274,7 @@ impl Query {
         let steps: indexed::Steps = unsafe { &(*query).steps }.into();
         let patterns: indexed::Patterns = unsafe { &(*query).patterns }.into();
         let pattern_map: Vec<PatternEntry> = unsafe { &(*query).pattern_map }.into();
+        #[allow(clippy::if_same_then_else)] // all branches currently discard the entry
         let pattern_map2 = pattern_map
             .iter()
             .filter_map(|x| {
@@ -1655,6 +1658,7 @@ impl Query {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn compute_immediate_preds(
         i: usize,
         max_pattern_byte: usize,
@@ -2264,7 +2268,7 @@ mod exp {
         flags: u16,
     }
 
-    struct AAA([QS; 4]);
+    struct Aaa([QS; 4]);
     enum QS {
         // stoping
         Done,

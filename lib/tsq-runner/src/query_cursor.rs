@@ -111,8 +111,8 @@ impl State {
 #[test]
 pub(crate) fn state_bitfield() {
     println!("{:b}", 1 << 12);
-    println!("{:b}", 0b01111_1111_1111);
-    println!("{}", 0b01111_1111_1111);
+    println!("{:b}", 0b0_1111_1111_1111);
+    println!("{}", 0b0_1111_1111_1111);
 }
 
 // Walk the tree, processing patterns until at least one pattern finishes,
@@ -489,43 +489,41 @@ where
                 //     // dbg!(symbol);
                 // }
 
-                if node_does_match {
-                    if let Some(pred_id) = state!(@step).immediate_pred() {
-                        // TODO cache verdict in bitset outside of state loop !
-                        // NOTE make 2 bitsets, one when predicate has been computed and one with the verdict
-                        let pred = &self.query.immediate_predicates[pred_id as usize];
-                        match pred {
-                            crate::predicate::ImmediateTextPredicate::EqString {
-                                str,
-                                is_named,
-                                is_positive,
-                            } => {
-                                assert!(is_positive);
-                                let current_node = &self.cursor.current_node();
-                                let t = current_node.text(self.cursor.text_provider());
-                                if t.as_bytes() != str.as_bytes() {
-                                    node_does_match = false;
-                                }
+                if node_does_match && let Some(pred_id) = state!(@step).immediate_pred() {
+                    // TODO cache verdict in bitset outside of state loop !
+                    // NOTE make 2 bitsets, one when predicate has been computed and one with the verdict
+                    let pred = &self.query.immediate_predicates[pred_id as usize];
+                    match pred {
+                        crate::predicate::ImmediateTextPredicate::EqString {
+                            str,
+                            is_named,
+                            is_positive,
+                        } => {
+                            assert!(is_positive);
+                            let current_node = &self.cursor.current_node();
+                            let t = current_node.text(self.cursor.text_provider());
+                            if t.as_bytes() != str.as_bytes() {
+                                node_does_match = false;
                             }
-                            crate::predicate::ImmediateTextPredicate::MatchString { re }
-                            | crate::predicate::ImmediateTextPredicate::MatchStringUnamed { re } => {
-                                let current_node = &self.cursor.current_node();
-                                let t = current_node.text(self.cursor.text_provider());
-                                match t {
-                                    crate::BiCow::A(t) if !re.is_match(t.as_bytes()) => {
-                                        node_does_match = false
-                                    }
-                                    crate::BiCow::B(t) if !re.is_match(t.as_bytes()) => {
-                                        node_does_match = false
-                                    }
-                                    crate::BiCow::Owned(t) if !re.is_match(t.as_bytes()) => {
-                                        node_does_match = false
-                                    }
-                                    _ => (),
-                                }
-                            }
-                            crate::predicate::ImmediateTextPredicate::AnyString(_) => todo!(),
                         }
+                        crate::predicate::ImmediateTextPredicate::MatchString { re }
+                        | crate::predicate::ImmediateTextPredicate::MatchStringUnamed { re } => {
+                            let current_node = &self.cursor.current_node();
+                            let t = current_node.text(self.cursor.text_provider());
+                            match t {
+                                crate::BiCow::A(t) if !re.is_match(t.as_bytes()) => {
+                                    node_does_match = false
+                                }
+                                crate::BiCow::B(t) if !re.is_match(t.as_bytes()) => {
+                                    node_does_match = false
+                                }
+                                crate::BiCow::Owned(t) if !re.is_match(t.as_bytes()) => {
+                                    node_does_match = false
+                                }
+                                _ => (),
+                            }
+                        }
+                        crate::predicate::ImmediateTextPredicate::AnyString(_) => todo!(),
                     }
                 }
                 drop(node);
@@ -866,10 +864,8 @@ where
     }
 
     pub fn next_match(&mut self) -> Option<QueryMatch<Cursor::Node>> {
-        if self.exec_state.finished_states.is_empty() {
-            if !self.advance(false) {
-                return None;
-            }
+        if self.exec_state.finished_states.is_empty() && !self.advance(false) {
+            return None;
         }
 
         let mut state = self.exec_state.finished_states.pop_front().unwrap();
@@ -1117,24 +1113,23 @@ impl<Node: crate::Node> QueryExecState<Node> {
                 self.did_exceed_match_limit = true;
                 if let Some((state_index, byte_offset, pattern_index)) =
                     self.first_in_progress_capture(&mut false)
+                    && state_index != state_index_to_preserve
                 {
-                    if state_index != state_index_to_preserve {
-                        log::trace!(
-                            "  abandon state. index:{}, pattern:{}, offset:{}.",
-                            state_index,
-                            pattern_index,
-                            byte_offset,
-                        );
-                        let other_state = &mut self.states[state_index as usize];
-                        let capture_list_id = other_state.capture_list_id;
-                        other_state.capture_list_id = super::indexed::CaptureListId::MAX; // TODO handle NONE size stuff...
-                        other_state.kill();
-                        let list = &mut self.capture_list_pool[capture_list_id];
-                        list.clear();
-                        let state = &mut self.states[state_id];
-                        state.capture_list_id = capture_list_id;
-                        return Some(capture_list_id);
-                    }
+                    log::trace!(
+                        "  abandon state. index:{}, pattern:{}, offset:{}.",
+                        state_index,
+                        pattern_index,
+                        byte_offset,
+                    );
+                    let other_state = &mut self.states[state_index as usize];
+                    let capture_list_id = other_state.capture_list_id;
+                    other_state.capture_list_id = super::indexed::CaptureListId::MAX; // TODO handle NONE size stuff...
+                    other_state.kill();
+                    let list = &mut self.capture_list_pool[capture_list_id];
+                    list.clear();
+                    let state = &mut self.states[state_id];
+                    state.capture_list_id = capture_list_id;
+                    return Some(capture_list_id);
                 }
                 log::trace!("  ran out of capture lists");
                 return None;

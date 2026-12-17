@@ -80,9 +80,12 @@ fn main() {
             trees,
             iters
         ),
-        "append_vec" => run!(append_only, hyperast_gen_ts_java::append_only::SimpleStores<TStore, hyperast::store::nodes::append_only::storage::VecPolicy>, files, trees, iters),
-        "append_raw" => run!(append_only, hyperast_gen_ts_java::append_only::SimpleStores<TStore, hyperast::store::nodes::append_only::storage::RawPolicy>, files, trees, iters),
+        "append_vec" => {
+            run!(append_only, hyperast_gen_ts_java::append_only::SimpleStores<TStore, hyperast::store::nodes::append_only::storage::VecPolicy>, files, trees, iters)
+        }
+        "append_raw" => {
+            run!(append_only, hyperast_gen_ts_java::append_only::SimpleStores<TStore, hyperast::store::nodes::append_only::storage::RawPolicy>, files, trees, iters)
+        }
         x => panic!("unknown backend {x}"),
     }
 }
-

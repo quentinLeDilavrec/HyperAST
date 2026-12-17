@@ -1,6 +1,6 @@
 //! Gather most of the common behaviors used to compute a path from an offset
 
-use crate::types::{Childrn as _, WithChildren as _};
+use crate::types::WithChildren as _;
 use crate::types::{HyperAST, LendT, WithSerialization};
 
 pub fn child_by_name<HAST>(stores: &HAST, x: HAST::IdN, name: &str) -> Option<(HAST::IdN, usize)>

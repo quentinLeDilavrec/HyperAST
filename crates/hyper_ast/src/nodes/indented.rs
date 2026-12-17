@@ -5,7 +5,6 @@ use super::util::{escape, spaces_text};
 use crate::types::{Childrn, NodeId};
 use crate::types::{HyperAST, HyperType};
 
-
 pub struct Json;
 pub struct Text;
 pub struct Sexp;
@@ -210,4 +209,3 @@ impl From<std::fmt::Error> for IndentedAlt {
         IndentedAlt::FmtError
     }
 }
-

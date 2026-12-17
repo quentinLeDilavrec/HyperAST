@@ -251,8 +251,12 @@ where
 {
     move |x: EntryRef| match children.len() {
         0 => true,
-        1 => x.get::<compo::CS0<I, 1>>().is_some_and(|cs| cs.0[..] == *children),
-        2 => x.get::<compo::CS0<I, 2>>().is_some_and(|cs| cs.0[..] == *children),
+        1 => x
+            .get::<compo::CS0<I, 1>>()
+            .is_some_and(|cs| cs.0[..] == *children),
+        2 => x
+            .get::<compo::CS0<I, 2>>()
+            .is_some_and(|cs| cs.0[..] == *children),
         _ => x.get::<compo::CS<I>>().is_some_and(|cs| *cs.0 == *children),
     }
 }

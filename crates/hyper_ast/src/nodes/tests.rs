@@ -74,7 +74,7 @@ fn space_fmt_expands_parent_indentation() {
 
 #[test]
 fn format_indentation_maps_whitespace() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{CariageReturn, NewLine, Space as Sp, Tabulation};
     assert_eq!(
         Space::format_indentation(b" \n\t\r\x0c"),
         vec![Sp, NewLine, Tabulation, CariageReturn, Sp]
@@ -89,7 +89,7 @@ fn format_indentation_is_lenient_with_non_whitespace() {
 
 #[test]
 fn try_format_indentation_is_strict() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{CariageReturn, NewLine, Space as Sp, Tabulation};
     assert_eq!(
         Space::try_format_indentation(b" \n\t\r\x0c"),
         Some(vec![Sp, NewLine, Tabulation, CariageReturn, Sp])
@@ -100,7 +100,7 @@ fn try_format_indentation_is_strict() {
 
 #[test]
 fn replace_indentation_exact_match() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{NewLine, ParentIndentation, Space as Sp};
     let ind = [NewLine, Sp, Sp];
     assert_eq!(
         Space::replace_indentation(&ind, &[NewLine, Sp, Sp]),
@@ -110,7 +110,7 @@ fn replace_indentation_exact_match() {
 
 #[test]
 fn replace_indentation_keeps_remainder() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{NewLine, ParentIndentation, Space as Sp};
     let ind = [NewLine, Sp, Sp];
     assert_eq!(
         Space::replace_indentation(&ind, &[NewLine, Sp, Sp, Sp]),
@@ -120,7 +120,7 @@ fn replace_indentation_keeps_remainder() {
 
 #[test]
 fn replace_indentation_repeated() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{NewLine, ParentIndentation, Space as Sp};
     let ind = [NewLine, Sp];
     assert_eq!(
         Space::replace_indentation(&ind, &[NewLine, Sp, NewLine, Sp]),
@@ -130,7 +130,7 @@ fn replace_indentation_repeated() {
 
 #[test]
 fn replace_indentation_restarts_after_partial_match() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{NewLine, ParentIndentation, Space as Sp, Tabulation};
     let ind = [NewLine, Sp];
     assert_eq!(
         Space::replace_indentation(&ind, &[NewLine, NewLine, Sp]),
@@ -144,12 +144,9 @@ fn replace_indentation_restarts_after_partial_match() {
 
 #[test]
 fn replace_indentation_without_match_is_identity() {
-    use Space::{CariageReturn, NewLine, ParentIndentation, Space as Sp, Tabulation};
+    use Space::{NewLine, Space as Sp, Tabulation};
     let spaces = [NewLine, Tabulation, Sp];
-    assert_eq!(
-        Space::replace_indentation(&[NewLine, Sp], &spaces),
-        spaces
-    );
+    assert_eq!(Space::replace_indentation(&[NewLine, Sp], &spaces), spaces);
     assert_eq!(Space::replace_indentation(&[], &spaces), spaces);
     assert_eq!(Space::replace_indentation(&[NewLine], &[]), vec![]);
 }

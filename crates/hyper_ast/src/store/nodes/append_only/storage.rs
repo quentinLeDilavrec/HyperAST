@@ -54,11 +54,11 @@ pub use legion_storages::*;
 #[cfg(feature = "legion")]
 mod legion_storages {
     use super::*;
+    use legion::internals::storage::ComponentStorage;
     use legion::internals::storage::archetype::ArchetypeIndex;
     use legion::internals::storage::component_packed::PackedStorage;
     use legion::internals::storage::interleaved::InterleavedStorage;
     use legion::internals::storage::packed::PlainStorage;
-    use legion::internals::storage::{ComponentStorage, UnknownComponentStorage};
 
     pub struct Legion<S>(S);
 
@@ -79,7 +79,9 @@ mod legion_storages {
         }
         #[inline]
         fn get(&self, archetype: u32, index: u32) -> Option<&T> {
-            self.0.get(ArchetypeIndex(archetype))?.into_get(index as usize)
+            self.0
+                .get(ArchetypeIndex(archetype))?
+                .into_get(index as usize)
         }
     }
 

@@ -7,7 +7,6 @@ use super::{Format, Sexp, Text};
 use crate::types::{Childrn, NodeId};
 use crate::types::{HyperAST, HyperType};
 
-
 pub type SexpSerializer<'a, IdN, HAST> = PrettyPrinter<'a, IdN, HAST, Sexp, true>;
 
 pub struct PrettyPrinter<'a, IdN, HAST, Fmt: Format = Text, const SPC: bool = false> {
@@ -99,4 +98,3 @@ where
         Ok(())
     }
 }
-

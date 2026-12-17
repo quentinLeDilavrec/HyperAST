@@ -11,11 +11,10 @@ use std::hash::Hash;
 use crate::hashed::SyntaxNodeHashsKinds;
 use crate::store::nodes::PolyglotHolder as _;
 use crate::types::Labeled as _;
-use num::ToPrimitive as _;
 use crate::types::{
-    HyperAST, LabelStore, LendT, Tree, TypeStore, WithChildren, WithHashs,
-    WithStats,
+    HyperAST, LabelStore, LendT, Tree, TypeStore, WithChildren, WithHashs, WithStats,
 };
+use num::ToPrimitive as _;
 
 mod backends;
 #[cfg(feature = "hecs")]
@@ -150,11 +149,7 @@ where
     cs.iter().for_each(|c| distinct(hast, c, out));
 }
 
-fn check_backend<B: Backend, HAST>(
-    b: &mut B,
-    stores: impl Fn(&B) -> &HAST,
-    spec: &Spec,
-) -> Dump
+fn check_backend<B: Backend, HAST>(b: &mut B, stores: impl Fn(&B) -> &HAST, spec: &Spec) -> Dump
 where
     HAST: HyperAST<IdN = B::Id>,
     for<'t> LendT<'t, HAST>: WithStats + WithHashs<HK = SyntaxNodeHashsKinds, HP = u32>,
@@ -188,11 +183,23 @@ fn check(spec: Spec) {
     assert_eq!(l, ao, "legion and append_only/vec disagree");
     let ao = check_backend(&mut Append::<policy::RawPolicy>::default(), |b| &b.0, &spec);
     assert_eq!(l, ao, "legion and append_only/raw disagree");
-    let ao = check_backend(&mut Append::<policy::PackedPolicy>::default(), |b| &b.0, &spec);
+    let ao = check_backend(
+        &mut Append::<policy::PackedPolicy>::default(),
+        |b| &b.0,
+        &spec,
+    );
     assert_eq!(l, ao, "legion and append_only/packed disagree");
-    let ao = check_backend(&mut Append::<policy::PlainPolicy>::default(), |b| &b.0, &spec);
+    let ao = check_backend(
+        &mut Append::<policy::PlainPolicy>::default(),
+        |b| &b.0,
+        &spec,
+    );
     assert_eq!(l, ao, "legion and append_only/plain disagree");
-    let ao = check_backend(&mut Append::<policy::InterleavedPolicy>::default(), |b| &b.0, &spec);
+    let ao = check_backend(
+        &mut Append::<policy::InterleavedPolicy>::default(),
+        |b| &b.0,
+        &spec,
+    );
     assert_eq!(l, ao, "legion and append_only/interleaved disagree");
     #[cfg(feature = "hecs")]
     {
@@ -232,7 +239,10 @@ fn deep_chain() {
 
 #[test]
 fn same_label_different_type_are_distinct() {
-    check(node(1, vec![lab(2, "x"), lab(3, "x"), lab(2, "y"), leaf(2)]));
+    check(node(
+        1,
+        vec![lab(2, "x"), lab(3, "x"), lab(2, "y"), leaf(2)],
+    ));
 }
 
 #[test]

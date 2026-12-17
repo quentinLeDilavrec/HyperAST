@@ -10,7 +10,6 @@ const TEXT: &str = "constexpr int A = 1;\nconstexpr int B = 2;\nconstexpr int C 
 
 /// Parse `text`, resolve `range` to a node and gives back the range of that node.
 fn resolve_in(text: &str, range: (usize, usize)) -> (usize, usize) {
-    let text = text;
     let mut stores = SimpleStores::<TStore>::default();
     let mut md_cache = Default::default();
     let mut tree_gen = hyperast_gen_ts_cpp::legion::CppTreeGen::new(&mut stores, &mut md_cache);

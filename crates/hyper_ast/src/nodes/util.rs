@@ -2,7 +2,6 @@ use std::fmt::Write;
 
 use super::Space;
 
-
 pub struct IoOut<W: std::io::Write> {
     stream: W,
 }
@@ -62,4 +61,3 @@ pub(super) fn spaces_text(label: &str) -> String {
         .map(|x| x.to_string())
         .collect()
 }
-

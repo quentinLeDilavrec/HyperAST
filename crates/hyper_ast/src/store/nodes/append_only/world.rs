@@ -194,7 +194,9 @@ impl<'a, P: Policy> EntryRef<'a, P> {
     #[inline]
     pub fn get<T: Compo>(&self) -> Option<&'a T> {
         let s = self.slot::<T>()?;
-        let col = self.world.stores[s as usize].1.downcast_ref::<P::Col<T>>()?;
+        let col = self.world.stores[s as usize]
+            .1
+            .downcast_ref::<P::Col<T>>()?;
         col.get(self.id.archetype, self.id.index)
     }
 

@@ -3,7 +3,7 @@
 
 use hyperast::store::SimpleStores;
 use hyperast::store::defaults::NodeIdentifier;
-use hyperast::types::{Children, HyperAST, WithChildren, WithSerialization};
+use hyperast::types::{HyperAST, WithChildren, WithSerialization};
 use hyperast_gen_ts_cpp::TStore;
 
 /// The tree generators that can be used to process C++ files.

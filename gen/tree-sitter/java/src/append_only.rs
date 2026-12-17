@@ -415,7 +415,9 @@ impl<'stores, 'cache, P: Policy, TS: JavaEnabledTypeStore, X>
     }
 }
 
-impl<'stores, 'cache, P: Policy, TS, More> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, true> {
+impl<'stores, 'cache, P: Policy, TS, More>
+    JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, true>
+{
     pub fn without_hidden_nodes(
         self,
     ) -> JavaTreeGen<'stores, 'cache, TS, SimpleStores<TS, P>, More, false> {

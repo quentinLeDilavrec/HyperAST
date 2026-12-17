@@ -5,7 +5,6 @@ use super::util::truncate_label;
 use crate::types::{Childrn, NodeId};
 use crate::types::{HyperAST, HyperType, LendT, RoleStore};
 
-
 // TODO replace all SimpleSerializer variants with meta-queries (introduced to serialize TreeSitter queries)
 
 pub type StructureSerializer<'a, 'b, IdN, HAST> =
@@ -224,4 +223,3 @@ where
         Ok(())
     }
 }
-

@@ -33,7 +33,7 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use hecs::NodeStore;
-use hyperast::store::nodes::{hecs, compo};
+use hyperast::store::nodes::{compo, hecs};
 
 pub type SimpleStores<TS> = hyperast::store::SimpleStores<TS, NodeStore>;
 

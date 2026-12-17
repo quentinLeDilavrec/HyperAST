@@ -1,6 +1,5 @@
 use std::fmt::{Debug, Display, Write};
 
-
 #[derive(Hash, PartialEq, Eq, Copy, Clone)]
 pub enum Space {
     Space,
@@ -112,4 +111,3 @@ impl Space {
         r
     }
 }
-

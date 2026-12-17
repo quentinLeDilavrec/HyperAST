@@ -5,10 +5,10 @@ use crate::store::defaults::LabelIdentifier;
 use crate::store::nodes::{self, compo};
 use crate::utils::make_hash;
 
-use super::world::{self, World};
-use crate::store::nodes::Compo as Component;
 use super::AppendId;
 use super::storage::{Policy, VecPolicy};
+use super::world::{self, World};
+use crate::store::nodes::Compo as Component;
 
 pub struct NodeStore<P: Policy = VecPolicy> {
     dedup: hashbrown::HashMap<NodeIdentifier, (), ()>,
@@ -257,7 +257,10 @@ where
 }
 
 #[inline]
-pub fn eq_space<'a, P: Policy, K, L>(kind: &'a K, label_id: &'a L) -> impl Fn(EntryRef<P>) -> bool + 'a
+pub fn eq_space<'a, P: Policy, K, L>(
+    kind: &'a K,
+    label_id: &'a L,
+) -> impl Fn(EntryRef<P>) -> bool + 'a
 where
     K: Eq + Copy + Component,
     L: Eq + Copy + Component,
@@ -335,7 +338,9 @@ impl<'a, T: crate::types::NodeId, P: Policy> crate::types::Stored for HashedNode
     type TreeId = T;
 }
 
-impl<'a, T: crate::types::NodeId, P: Policy> crate::types::CLending<'a, u16, T::IdN> for HashedNodeRef<'_, T, P> {
+impl<'a, T: crate::types::NodeId, P: Policy> crate::types::CLending<'a, u16, T::IdN>
+    for HashedNodeRef<'_, T, P>
+{
     type Children = crate::types::ChildrenSlice<'a, T::IdN>;
 }
 

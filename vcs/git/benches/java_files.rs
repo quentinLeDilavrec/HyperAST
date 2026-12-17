@@ -87,8 +87,7 @@ macro_rules! backend {
             eprintln!("{}: {} unique nodes", $name, nodes_count);
             if let Some(expected) = expected {
                 assert_eq!(
-                    nodes_count,
-                    expected,
+                    nodes_count, expected,
                     "{} does not deduplicate like legion",
                     $name
                 );
@@ -118,10 +117,30 @@ macro_rules! backend {
     };
 }
 
-backend!(bench_legion, legion_with_refs, hyperast::store::SimpleStores<TStore>, "legion_with_refs");
-backend!(bench_bevy, bevy, hyperast_gen_ts_java::bevy::SimpleStores<TStore>, "bevy");
-backend!(bench_hecs, hecs, hyperast_gen_ts_java::hecs::SimpleStores<TStore>, "hecs");
-backend!(bench_boxed, boxed, hyperast_gen_ts_java::boxed::SimpleStores<TStore>, "boxed");
+backend!(
+    bench_legion,
+    legion_with_refs,
+    hyperast::store::SimpleStores<TStore>,
+    "legion_with_refs"
+);
+backend!(
+    bench_bevy,
+    bevy,
+    hyperast_gen_ts_java::bevy::SimpleStores<TStore>,
+    "bevy"
+);
+backend!(
+    bench_hecs,
+    hecs,
+    hyperast_gen_ts_java::hecs::SimpleStores<TStore>,
+    "hecs"
+);
+backend!(
+    bench_boxed,
+    boxed,
+    hyperast_gen_ts_java::boxed::SimpleStores<TStore>,
+    "boxed"
+);
 
 /// `legion_ts_simp`, the generic tree-sitter generator (no metadata cache, bare extra).
 fn bench_legion_ts_simp(
@@ -152,7 +171,6 @@ fn bench_legion_ts_simp(
     group.finish();
 }
 
-
 macro_rules! append_policy {
     ($fn:ident, $p:ty, $name:literal) => {
         backend!(
@@ -166,9 +184,17 @@ macro_rules! append_policy {
 use hyperast::store::nodes::append_only::storage as policy;
 append_policy!(bench_append_vec, policy::VecPolicy, "append_only/vec");
 append_policy!(bench_append_raw, policy::RawPolicy, "append_only/raw");
-append_policy!(bench_append_packed, policy::PackedPolicy, "append_only/packed");
+append_policy!(
+    bench_append_packed,
+    policy::PackedPolicy,
+    "append_only/packed"
+);
 append_policy!(bench_append_plain, policy::PlainPolicy, "append_only/plain");
-append_policy!(bench_append_interleaved, policy::InterleavedPolicy, "append_only/interleaved");
+append_policy!(
+    bench_append_interleaved,
+    policy::InterleavedPolicy,
+    "append_only/interleaved"
+);
 
 fn java_files(c: &mut Criterion) {
     let (repo, rev) = open();
@@ -194,7 +220,13 @@ fn java_files(c: &mut Criterion) {
     bench_bevy(c, &files, &trees, bytes, Some(expected));
     bench_hecs(c, &files, &trees, bytes, Some(expected));
     bench_boxed(c, &files, &trees, bytes, Some(expected));
-    for f in [bench_append_vec, bench_append_raw, bench_append_packed, bench_append_plain, bench_append_interleaved] {
+    for f in [
+        bench_append_vec,
+        bench_append_raw,
+        bench_append_packed,
+        bench_append_plain,
+        bench_append_interleaved,
+    ] {
         f(c, &files, &trees, bytes, Some(expected));
     }
 }

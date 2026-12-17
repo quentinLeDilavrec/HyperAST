@@ -8,5 +8,5 @@ pub use inner::{
 pub use bevy_ecs::component::Component;
 
 pub mod dyn_builder;
-pub use inner::{eq_node, eq_node_cs};
 pub use inner::eq_space;
+pub use inner::{eq_node, eq_node_cs};

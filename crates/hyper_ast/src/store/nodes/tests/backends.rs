@@ -14,7 +14,10 @@ use crate::hashed::{
 use crate::store::SimpleStores;
 use crate::store::defaults::LabelIdentifier;
 use crate::store::nodes::compo::{self, CS, CS0};
-use crate::store::nodes::{bevy_ecs as bevy_store, boxed_components as boxed_store, append_only as append_store, legion as legion_store};
+use crate::store::nodes::{
+    append_only as append_store, bevy_ecs as bevy_store, boxed_components as boxed_store,
+    legion as legion_store,
+};
 use crate::test_utils::simple_tree::{TStore, Ty};
 use crate::types::{LabelStore, WithHashs, WithStats};
 
@@ -249,7 +252,6 @@ mod hecs_impl {
 
     pub type HecsStores = SimpleStores<TStore, hecs_store::NodeStore>;
 
-
     pub struct Hecs(pub HecsStores);
 
     impl Default for Hecs {
@@ -359,7 +361,6 @@ impl Backend for Boxed {
 
 // ---------------- append_only
 
-
 pub type AppendStores<P> = SimpleStores<TStore, append_store::NodeStore<P>>;
 
 pub struct Append<P: append_store::Policy>(pub AppendStores<P>);
@@ -412,4 +413,3 @@ impl<P: append_store::Policy> Backend for Append<P> {
         pending.vacant().insert_built(b.build())
     }
 }
-

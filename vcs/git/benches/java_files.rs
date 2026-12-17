@@ -195,6 +195,45 @@ append_policy!(
     policy::InterleavedPolicy,
     "append_only/interleaved"
 );
+append_policy!(
+    bench_append_vec_by_height,
+    policy::ByHeight<policy::VecPolicy>,
+    "append_only/vec+by_height"
+);
+append_policy!(
+    bench_append_raw_by_height,
+    policy::ByHeight<policy::RawPolicy>,
+    "append_only/raw+by_height"
+);
+append_policy!(
+    bench_append_packed_by_height,
+    policy::ByHeight<policy::PackedPolicy>,
+    "append_only/packed+by_height"
+);
+
+/// Number of archetypes with and without splitting by height, and the stats of `subtree-stats`.
+fn report_archetypes(files: &[JavaFile], trees: &[tree_sitter::Tree]) {
+    use hyperast_gen_ts_java::append_only::{JavaTreeGen, SimpleStores};
+    fn run<P: policy::Policy>(files: &[JavaFile], trees: &[tree_sitter::Tree]) {
+        let mut stores = SimpleStores::<TStore, P>::default();
+        let mut md_cache = Default::default();
+        for (f, t) in files.iter().zip(trees) {
+            let mut gen_ = JavaTreeGen::new(&mut stores, &mut md_cache);
+            gen_.generate_file(f.name.as_bytes(), &f.text, t.walk());
+        }
+        let inner = &mut stores.node_store.inner;
+        eprintln!(
+            "{}: {} nodes in {} archetypes",
+            P::NAME,
+            inner.len(),
+            inner.archetype_count()
+        );
+        #[cfg(feature = "subtree-stats")]
+        eprintln!("{:?}", inner.stats());
+    }
+    run::<policy::VecPolicy>(files, trees);
+    run::<policy::ByHeight<policy::VecPolicy>>(files, trees);
+}
 
 fn java_files(c: &mut Criterion) {
     let (repo, rev) = open();
@@ -215,6 +254,7 @@ fn java_files(c: &mut Criterion) {
         .iter()
         .map(|f| hyperast::tree_gen::utils_ts::tree_sitter_parse(&f.text, &language))
         .collect();
+    report_archetypes(&files, &trees);
     let expected = bench_legion(c, &files, &trees, bytes, None);
     bench_legion_ts_simp(c, &files, &trees, bytes);
     bench_bevy(c, &files, &trees, bytes, Some(expected));
@@ -226,6 +266,9 @@ fn java_files(c: &mut Criterion) {
         bench_append_packed,
         bench_append_plain,
         bench_append_interleaved,
+        bench_append_vec_by_height,
+        bench_append_raw_by_height,
+        bench_append_packed_by_height,
     ] {
         f(c, &files, &trees, bytes, Some(expected));
     }

@@ -60,7 +60,8 @@ pub(super) struct World<P> {
     /// one per component type, for all the archetypes
     stores: Vec<(TypeId, Store)>,
     archetypes: Vec<Archetype>,
-    layouts: HashMap<Box<[TypeId]>, u32>,
+    /// per height bucket (always `0` if the policy does not split by height)
+    layouts: Vec<HashMap<Box<[TypeId]>, u32>>,
     /// reused to look up layouts without allocating
     scratch: Vec<TypeId>,
     len: usize,
@@ -83,6 +84,10 @@ impl<P> Default for World<P> {
 impl<P: Policy> World<P> {
     pub(super) fn len(&self) -> usize {
         self.len
+    }
+
+    pub(super) fn archetype_count(&self) -> usize {
+        self.archetypes.len()
     }
 
     /// Appends an entity, a component added twice is replaced by the last one.
@@ -110,9 +115,21 @@ impl<P: Policy> World<P> {
         let mut types = std::mem::take(&mut self.scratch);
         types.clear();
         types.extend(items.iter().map(|i| i.ty));
-        let a = match self.layouts.get(&types[..]) {
+        let bucket = if P::SPLIT_BY_HEIGHT {
+            let h = TypeId::of::<crate::store::nodes::compo::Height>();
+            // SAFETY: the item was written by `add` with this type
+            items.iter().find(|i| i.ty == h).map_or(0, |i| unsafe {
+                std::ptr::read_unaligned(at(i).cast::<crate::store::nodes::compo::Height>()).0
+            }) as usize
+        } else {
+            0
+        };
+        if self.layouts.len() <= bucket {
+            self.layouts.resize_with(bucket + 1, Default::default);
+        }
+        let a = match self.layouts[bucket].get(&types[..]) {
             Some(a) => *a,
-            None => self.new_archetype(types.clone().into(), items),
+            None => self.new_archetype(bucket, types.clone().into(), items),
         };
         self.scratch = types;
 
@@ -130,7 +147,7 @@ impl<P: Policy> World<P> {
         }
     }
 
-    fn new_archetype(&mut self, types: Box<[TypeId]>, sorted: &[Item]) -> u32 {
+    fn new_archetype(&mut self, bucket: usize, types: Box<[TypeId]>, sorted: &[Item]) -> u32 {
         let a = u32::try_from(self.archetypes.len()).expect("too many archetypes");
         let mut slots = vec![];
         for i in sorted {
@@ -148,7 +165,7 @@ impl<P: Policy> World<P> {
             slots: slots.into(),
             len: 0,
         });
-        self.layouts.insert(types, a);
+        self.layouts[bucket].insert(types, a);
         a
     }
 

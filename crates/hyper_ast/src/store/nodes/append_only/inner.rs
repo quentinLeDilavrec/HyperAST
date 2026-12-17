@@ -86,6 +86,10 @@ impl<P: Policy> NodeStoreInner<P> {
     pub fn len(&self) -> usize {
         self.internal.len()
     }
+    /// number of archetypes, see [`Policy::SPLIT_BY_HEIGHT`]
+    pub fn archetype_count(&self) -> usize {
+        self.internal.archetype_count()
+    }
     #[cfg(feature = "subtree-stats")]
     pub fn stats(&mut self) -> &mut nodes::NodeStoreStats {
         &mut self.stats

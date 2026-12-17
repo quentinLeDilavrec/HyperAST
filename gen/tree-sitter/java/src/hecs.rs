@@ -660,6 +660,7 @@ where
                 unimplemented!("for now use the legion builder if you need preprocessing scripts");
             }
 
+            let vacant = insertion.vacant();
             let mut dyn_builder = dyn_builder::EntityBuilder::with_lang(crate::types::Lang);
             dyn_builder.add(compo::BytesLen(byte_len));
 
@@ -667,9 +668,9 @@ where
             acc.role.add_md(&mut dyn_builder);
 
             #[cfg(feature = "subtree-stats")]
-            self.stores
-                .node_store
-                .inner
+            vacant
+                .1
+                .1
                 .stats()
                 .add_height_dedup(metrics.height, metrics.hashs);
             let hashs = metrics.add_md_metrics(&mut dyn_builder, children_is_empty);
@@ -682,7 +683,7 @@ where
             acc.simple
                 .add_primary(&mut dyn_builder, interned_kind, label_id);
 
-            let compressed_node = insertion.vacant().insert_built(dyn_builder.build());
+            let compressed_node = vacant.insert_built(dyn_builder.build());
 
             // TODO see if possible to only keep md in md_cache, but would need a generational cache I think
             self.md_cache.insert(

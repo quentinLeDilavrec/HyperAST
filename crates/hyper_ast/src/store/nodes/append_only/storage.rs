@@ -14,6 +14,18 @@ pub trait Col<T>: Default + Send + Sync + 'static {
 pub trait Policy: 'static + Send + Sync {
     type Col<T: Compo>: Col<T>;
     const NAME: &'static str;
+    /// Nodes with different heights go to different archetypes (each `(layout, height)` has its own id).
+    /// The height of a node is the value of its `compo::Height` component, `0` if it has none (leaves).
+    const SPLIT_BY_HEIGHT: bool = false;
+}
+
+/// Same columns as `P`, but archetypes are also split by height.
+pub struct ByHeight<P>(std::marker::PhantomData<P>);
+
+impl<P: Policy> Policy for ByHeight<P> {
+    type Col<T: Compo> = P::Col<T>;
+    const NAME: &'static str = "by_height";
+    const SPLIT_BY_HEIGHT: bool = true;
 }
 
 /// A `Vec` per archetype.

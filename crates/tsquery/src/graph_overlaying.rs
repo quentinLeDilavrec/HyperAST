@@ -1,14 +1,18 @@
+#[cfg(feature = "tsg")]
 use std::{fmt::Debug, hash::Hash};
 
+#[cfg(feature = "tsg")]
+use super::stepped_query_imm;
+#[cfg(feature = "tsg")]
+use hyperast::position::structural_pos::StructuralPosition as Pos;
+#[cfg(feature = "tsg")]
 use hyperast::tree_gen;
+#[cfg(feature = "tsg")]
 use hyperast::types;
 #[cfg(feature = "tsg")]
 use hyperast::types::LendT;
-use hyperast::types::{AstLending, ETypeStore, HyperASTShared, StoreRefAssoc};
-
-use hyperast::position::structural_pos::StructuralPosition as Pos;
-
-use super::stepped_query_imm;
+#[cfg(feature = "tsg")]
+use hyperast::types::{ETypeStore, StoreRefAssoc};
 
 #[cfg(feature = "tsg")]
 type ImmFcts<HAST, Acc> = tree_sitter_graph::functions::Functions<
@@ -308,11 +312,16 @@ where
 
 // pub use tree_sitter_stack_graphs::functions::add_path_functions;
 
+#[allow(dead_code)]
 static DEBUG_ATTR_PREFIX: &str = "debug_";
+#[allow(dead_code)]
 pub static ROOT_NODE_VAR: &str = "ROOT_NODE";
 /// The name of the file path global variable
+#[allow(dead_code)]
 pub const FILE_PATH_VAR: &str = "FILE_PATH";
+#[allow(dead_code)]
 static JUMP_TO_SCOPE_NODE_VAR: &str = "JUMP_TO_SCOPE_NODE";
+#[allow(dead_code)]
 static FILE_NAME: &str = "a/b/AAA.java";
 
 #[cfg(feature = "tsg")]

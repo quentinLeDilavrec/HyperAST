@@ -2,17 +2,15 @@
 //! The query matcher used here is largely inspired by tree_sitter (query.c).
 //! Trying to make this one applicable directly on subtrees, ie. immediated/shallow
 use std::fmt::Debug;
-use std::hash::Hash;
 
 use hyperast::position;
-use hyperast::position::TreePathMut;
 use hyperast::tree_gen;
 use hyperast::tree_gen::WithLabel;
 use hyperast::types;
+use hyperast::types::WithRoles;
 use hyperast::types::{ETypeStore, NodeId};
 use hyperast::types::{HyperAST, HyperASTShared, LendT};
 use hyperast::types::{Role, RoleStore};
-use hyperast::types::{WithRoles, WithSerialization, WithStats};
 
 use crate::{CaptureId, StatusLending, hyperast_cursor::NodeR};
 
@@ -243,6 +241,7 @@ pub struct QueryMatcher<HAST, Acc> {
     _phantom: std::marker::PhantomData<(HAST, Acc)>,
 }
 
+#[allow(dead_code)]
 impl<HAST, Acc> QueryMatcher<HAST, Acc> {
     fn new(
         source: &str,
@@ -275,6 +274,7 @@ impl<HAST, Acc> Debug for QueryMatcher<HAST, Acc> {
     }
 }
 
+#[allow(dead_code)]
 pub struct ExtendingStringQuery<Q = tree_sitter::Query, L = tree_sitter::Language> {
     pub(crate) query: Option<Q>,
     pub(crate) acc: String,
@@ -319,6 +319,7 @@ pub struct MyQMatch<
     pub i: u16,
 }
 
+#[allow(dead_code)]
 pub struct CapturedNodesIter<
     'cursor,
     HAST: HyperASTShared,
@@ -332,6 +333,7 @@ pub struct CapturedNodesIter<
 }
 
 #[allow(type_alias_bounds)]
+#[allow(dead_code)]
 type Pos<HAST: HyperASTShared> =
     position::StructuralPosition<<HAST as HyperASTShared>::IdN, <HAST as HyperASTShared>::Idx>;
 
@@ -346,6 +348,7 @@ pub struct MyQMatches<
     L = <Acc as WithLabel>::L,
 > {
     pub(crate) q: &'query QueryMatcher<HAST, Acc>,
+    #[allow(dead_code)]
     pub(crate) cursor: &'cursor mut Vec<u16>,
     pub(crate) matchs: It,
     pub(crate) node: Node<HAST, Acc, Idx, P, L>,

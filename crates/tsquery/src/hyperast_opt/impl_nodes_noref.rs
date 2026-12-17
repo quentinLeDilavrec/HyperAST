@@ -3,15 +3,15 @@ use super::cursor_utils::{has_child_with_field_id, kind, resolve, text};
 use hyperast::position::structural_pos;
 use hyperast::types;
 
-use structural_pos::{CursorHead, CursorHeadMove};
-use types::{HyperAST, HyperASTShared, LendT};
-use types::{HyperType as _, Labeled as _, Tree as _};
+use structural_pos::CursorHead;
+#[cfg(feature = "tsg")]
+use types::HyperASTShared;
+use types::HyperType as _;
+use types::{HyperAST, LendT};
 use types::{RoleStore, TypeStore};
 use types::{WithPrecompQueries, WithRoles};
 
-use crate::Status;
-use crate::WithField;
-use crate::{BiCow, Point, Symbol};
+use crate::Symbol;
 
 impl<HAST: HyperAST + Copy> Clone for super::NodeRefNoRef<'_, HAST> {
     fn clone(&self) -> Self {
@@ -43,6 +43,7 @@ where
     HAST::TS: RoleStore,
     for<'t> LendT<'t, HAST>: WithRoles,
 {
+    #[allow(dead_code)]
     pub(crate) fn compute_current_role(
         mut self,
     ) -> (
@@ -112,6 +113,7 @@ where
     for<'t> hyperast::types::LendT<'t, HAST>: WithRoles,
 {
     #[inline(always)]
+    #[allow(dead_code)]
     fn compute_current_role(
         mut self,
     ) -> (
@@ -169,7 +171,7 @@ where
 {
     fn symbol(&self) -> Symbol {
         let t = self.kind;
-        let lang = t.get_lang();
+        let _lang = t.get_lang();
         if t.is_directory() {
             return Symbol::END;
         }
@@ -304,7 +306,7 @@ where
     }
     fn text<'s, 'l>(
         &'s self,
-        text_provider: <Self as crate::TextLending<'l>>::TP,
+        _text_provider: <Self as crate::TextLending<'l>>::TP,
     ) -> crate::BiCow<'s, 'l, str> {
         text(&self.stores, &self.pos)
     }

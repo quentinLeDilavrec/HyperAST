@@ -164,7 +164,6 @@ where
         if let Some(p) = self.pos.parent() {
             //dbg!();
             let n = self.stores.resolve(p);
-            use hyperast::types::Children;
             use hyperast::types::WithChildren;
             let and_then = n.child(self.pos.offset().unwrap());
             let Some(node) = and_then else {
@@ -224,7 +223,7 @@ where
         if let Some(n) = self.pos.node() {
             // dbg!();
             let n = self.stores.resolve(n);
-            use hyperast::types::Children;
+
             use hyperast::types::WithChildren;
             let Some(node) = n.child(&num::zero()) else {
                 return TreeCursorStep::None;

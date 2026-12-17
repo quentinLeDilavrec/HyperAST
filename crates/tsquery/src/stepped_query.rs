@@ -1,12 +1,11 @@
 //! Attempt to integrate another query matchers compatible with hyperast.
 //! The query matcher used here is largely inspired by tree_sitter (query.c).
-use std::{fmt::Debug, hash::Hash};
+use std::fmt::Debug;
 
-use hyperast::types;
 use hyperast::types::{HyperAST, HyperASTShared, LendT, NodeId, RoleStore};
-use hyperast::types::{WithPrecompQueries, WithRoles, WithSerialization, WithStats};
+use hyperast::types::{WithPrecompQueries, WithRoles};
 
-use crate::{ArrayStr, CaptureId, StatusLending, hyperast_cursor::NodeR};
+use crate::{ArrayStr, StatusLending, hyperast_cursor::NodeR};
 
 #[cfg(feature = "tsg")]
 mod tsg_impl;
@@ -191,6 +190,7 @@ pub struct QueryMatcher<HAST> {
     _phantom: std::marker::PhantomData<HAST>,
 }
 
+#[allow(dead_code)]
 impl<HAST> QueryMatcher<HAST> {
     fn new(
         source: &str,
@@ -218,6 +218,7 @@ impl<HAST> Debug for QueryMatcher<HAST> {
         write!(f, "{}", self.query)
     }
 }
+#[allow(dead_code)]
 pub struct ExtendingStringQuery<Q = tree_sitter::Query, L = tree_sitter::Language> {
     pub(crate) query: Option<Q>,
     pub(crate) acc: String,
@@ -244,6 +245,7 @@ impl<Q, L> ExtendingStringQuery<Q, L> {
     }
 }
 
+#[allow(dead_code)]
 pub struct MyQMatch<'cursor, 'tree, HAST: HyperAST, P = Pos<HAST>> {
     stores: &'tree HAST,
     b: &'cursor (),
@@ -257,6 +259,7 @@ type Pos<HAST: HyperASTShared> = hyperast::position::StructuralPosition<
     <HAST as HyperASTShared>::Idx,
 >;
 
+#[allow(dead_code)]
 pub struct CapturedNodesIter<'hast, 'cursor, 'tree, HAST: HyperASTShared, P = Pos<HAST>> {
     stores: &'hast HAST,
     index: u32,
@@ -265,6 +268,7 @@ pub struct CapturedNodesIter<'hast, 'cursor, 'tree, HAST: HyperASTShared, P = Po
 
 pub struct MyQMatches<'query, 'cursor: 'query, 'tree: 'cursor, It, HAST: HyperASTShared> {
     q: &'query QueryMatcher<HAST>,
+    #[allow(dead_code)]
     cursor: &'cursor mut Vec<u16>,
     matchs: It,
     node: Node<'tree, HAST>,

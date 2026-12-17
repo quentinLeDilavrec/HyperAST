@@ -1,12 +1,14 @@
 //! # Optimized cursor
 //! nodes are only persisted when captured
-use super::{Status, Symbol, TreeCursorStep};
-use crate::StatusLending;
+use super::{Status, Symbol};
 use hyperast::position::structural_pos;
-use hyperast::types::{Childrn, HyperAST, LangRef, LendT, NodeStore as _, TypeStore};
-use hyperast::types::{HyperASTShared, HyperType, LabelStore, Labeled, RoleStore, Tree};
-use hyperast::types::{WithChildren, WithPrecompQueries, WithRoles};
-use structural_pos::{CursorHead, CursorHeadMove, CursorWithPersistence, PersistedNode};
+#[cfg(feature = "tsg")]
+use hyperast::types::LendT;
+use hyperast::types::{HyperAST, TypeStore};
+use hyperast::types::{HyperASTShared, HyperType, RoleStore};
+#[cfg(feature = "tsg")]
+use structural_pos::CursorHead;
+use structural_pos::{CursorWithPersistence, PersistedNode};
 
 macro_rules! decomp_t {
     ($T:ty, $n:expr) => {
@@ -37,7 +39,7 @@ pub struct TreeCursor<
 }
 
 impl<'hast, HAST: HyperAST> TreeCursor<'hast, HAST> {
-    pub fn new(stores: &'hast HAST, mut pos: CursorWithPersistence<HAST::IdN, HAST::Idx>) -> Self
+    pub fn new(stores: &'hast HAST, pos: CursorWithPersistence<HAST::IdN, HAST::Idx>) -> Self
     where
         HAST::IdN: Copy,
     {
@@ -80,6 +82,7 @@ pub struct NodeRefK<'a, 'hast, HAST: HyperAST> {
     pub kind: <HAST::TS as TypeStore>::Ty,
 }
 
+#[allow(dead_code)]
 struct ExtNodeRef<'a, 'hast, HAST: HyperASTShared> {
     pub stores: &'hast HAST,
     pub pos: structural_pos::ExtRefNode<'a, HAST::IdN, HAST::Idx>,
@@ -101,18 +104,12 @@ mod cursor_utils;
 mod cursor_utils2;
 mod cursor_utils3;
 
-use cursor_utils::SuperTypeIter;
-use cursor_utils::text;
-use cursor_utils::{goto_first_child_internal, goto_next_sibling_internal, goto_parent};
-use cursor_utils::{has_child_with_field_id, role};
-use cursor_utils::{kind, resolve};
-
 pub fn symbol<HAST: HyperAST>(stores: &HAST, id: HAST::IdN) -> Symbol {
     let t = stores.resolve_type(&id);
     crate::symbol_from_type(t)
 }
 
-pub fn is_visible<HAST: HyperAST>(stores: &HAST, k: <HAST::TS as TypeStore>::Ty) -> bool {
+pub fn is_visible<HAST: HyperAST>(_stores: &HAST, k: <HAST::TS as TypeStore>::Ty) -> bool {
     !k.is_hidden()
 }
 
@@ -208,7 +205,7 @@ pub struct TreeCursorNoRef<HAST: HyperASTShared, P = opt9_parent_types2_noref::P
 }
 
 impl<HAST: HyperAST> TreeCursorNoRef<HAST> {
-    pub fn new(stores: HAST, mut pos: CursorWithPersistence<HAST::IdN, HAST::Idx>) -> Self
+    pub fn new(stores: HAST, pos: CursorWithPersistence<HAST::IdN, HAST::Idx>) -> Self
     where
         HAST::IdN: Copy,
     {

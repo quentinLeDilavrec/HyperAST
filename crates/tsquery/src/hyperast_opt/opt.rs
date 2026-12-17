@@ -9,8 +9,8 @@ use types::{WithPrecompQueries, WithRoles};
 use structural_pos::CursorHead as _;
 use structural_pos::{CursorWithPersistence, PersistedNode};
 
-use crate::{BiCow, Point, Symbol, TreeCursorStep};
-use crate::{StatusLending, TextLending};
+use crate::TreeCursorStep;
+use crate::StatusLending;
 
 use super::CursorStatus;
 use super::{Node, NodeRef};
@@ -31,7 +31,7 @@ pub type TreeCursor<'hast, HAST: HyperASTShared> =
 
 pub fn tree_cursor<'hast, HAST: HyperAST>(
     stores: &'hast HAST,
-    mut pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
+    pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
 ) -> TreeCursor<'hast, HAST> {
     let p = pos.persist();
     let pos = PersistCursor { pos, p };
@@ -175,7 +175,7 @@ where
     for<'t> LendT<'t, HAST>: WithRoles,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    use crate::Cursor;
+    
     let (_role, field_id) = NodeRef {
         stores,
         pos: pos.ref_node(),

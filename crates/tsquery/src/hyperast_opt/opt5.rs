@@ -8,20 +8,20 @@
 use hyperast::position::structural_pos;
 use hyperast::types;
 
-use types::{Childrn, HyperAST, LangRef, NodeStore as _, TypeStore};
-use types::{HyperASTShared, HyperType, LabelStore, Labeled, RoleStore, Tree};
+use types::{HyperAST, NodeStore as _, TypeStore};
+use types::{HyperType, RoleStore};
 use types::{LendT, NodeId};
-use types::{WithChildren, WithPrecompQueries, WithRoles};
+use types::{WithPrecompQueries, WithRoles};
 
-use structural_pos::{CursorHead, CursorHeadMove};
+use structural_pos::CursorHead;
 use structural_pos::{CursorWithPersistence, PersistedNode};
 
 use super::CursorStatus;
-use crate::{Symbol, TreeCursorStep};
+use crate::TreeCursorStep;
 
 use crate::StatusLending;
 
-use super::cursor_utils::{kind, resolve, text};
+use super::cursor_utils::{kind, resolve};
 use super::cursor_utils3::{goto_first_child_internal, goto_next_sibling_internal, goto_parent};
 
 pub struct PersistCursor<'hast, HAST: HyperAST> {
@@ -37,7 +37,7 @@ pub type TreeCursor<'hast, HAST: HyperAST> =
 
 pub fn tree_cursor<'hast, HAST: HyperAST>(
     stores: &'hast HAST,
-    mut pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
+    pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
 ) -> TreeCursor<'hast, HAST>
 where
     HAST::IdN: Copy,
@@ -119,7 +119,7 @@ where
 
     fn current_node(&self) -> <Self as crate::CNLending<'_>>::NR {
         let pos = self.pos.pos.ref_node();
-        use hyperast::types::NodeStore;
+        
         let kind = decomp_t!(HAST::TS, &self.pos.n);
         super::NodeRefK {
             stores: self.stores,
@@ -179,8 +179,8 @@ where
         if needed == 0 {
             return false;
         }
-        use hyperast::types::NodeStore;
-        let id = self.pos.pos.node();
+        
+        let _id = self.pos.pos.node();
         self.pos.n.wont_match_given_precomputed_queries(needed)
     }
 }
@@ -197,7 +197,7 @@ where
     for<'t> LendT<'t, HAST>: WithPrecompQueries,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    use crate::Cursor;
+    
     let mut field_id = Default::default();
     let mut has_later_siblings = false;
     let mut has_later_named_siblings = false;
@@ -228,7 +228,7 @@ where
             // go right
             loop {
                 o += num::one();
-                use hyperast::types::Children;
+                
                 use hyperast::types::WithChildren;
                 let Some(sib) = n.child(&o) else {
                     // dbg!();

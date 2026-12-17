@@ -6,12 +6,11 @@ use hyperast::types;
 use types::{HyperAST, HyperASTShared, LendT};
 use types::{HyperType as _, Labeled as _, Tree as _};
 use types::{RoleStore, TypeStore};
-use types::{WithPrecompQueries, WithRoles};
+use types::WithRoles;
 
 use structural_pos::{CursorHead, CursorHeadMove};
 
-use crate::{BiCow, Point, Symbol, TreeCursorStep};
-use crate::{StatusLending, TextLending};
+use crate::{Symbol, TreeCursorStep};
 
 pub fn kind<HAST: HyperAST>(
     stores: &HAST,
@@ -146,7 +145,7 @@ where
         return TreeCursorStep::None;
     };
     let n = stores.node_store().resolve(&p);
-    use hyperast::types::Children;
+    
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&(pos.offset() + num::one())) else {
         if stores.resolve_type(&p).is_hidden() {
@@ -178,7 +177,7 @@ where
 {
     use hyperast::types::NodeStore;
     let n = stores.node_store().resolve(&pos.node());
-    use hyperast::types::Children;
+    
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&num::zero()) else {
         return TreeCursorStep::None;

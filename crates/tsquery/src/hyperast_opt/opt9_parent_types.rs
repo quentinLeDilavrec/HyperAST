@@ -15,9 +15,9 @@
 use hyperast::position::structural_pos;
 use hyperast::types;
 
-use types::{Childrn, HyperAST, LangRef, NodeStore as _, TypeStore};
-use types::{HyperASTShared, HyperType, LabelStore, Labeled, RoleStore, Tree};
-use types::{LendT, NodeId};
+use types::{Childrn, HyperAST, NodeStore as _, TypeStore};
+use types::{HyperType, RoleStore};
+use types::LendT;
 use types::{WithChildren, WithPrecompQueries, WithRoles};
 
 use structural_pos::{CursorHead, CursorHeadMove};
@@ -27,10 +27,8 @@ use crate::{Symbol, TreeCursorStep};
 
 use crate::StatusLending;
 
-use super::BitSet as _;
 use super::cursor_utils;
 use super::opt8_parent_error::MiscStacks;
-use cursor_utils::kind;
 
 pub struct PersistCursor<'hast, HAST: HyperAST, MiscS = Vec<u64>> {
     pub pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
@@ -45,7 +43,9 @@ pub struct PersistCursor<'hast, HAST: HyperAST, MiscS = Vec<u64>> {
     types: Vec<<HAST::TS as TypeStore>::Ty>,
 }
 
+#[allow(dead_code)]
 type Hiddens = Vec<u64>;
+#[allow(dead_code)]
 type Errors = Vec<u64>;
 
 #[allow(type_alias_bounds)]
@@ -54,7 +54,7 @@ type TreeCursor<'hast, HAST: HyperAST, MiscS> =
 
 pub fn tree_cursor<'hast, HAST: HyperAST, MiscS: Default>(
     stores: &'hast HAST,
-    mut pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
+    pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
 ) -> super::TreeCursor<'hast, HAST, PersistCursor<'hast, HAST, MiscS>>
 where
     HAST::IdN: Copy,
@@ -226,7 +226,7 @@ where
     #[inline(never)]
     fn current_node(&self) -> <Self as crate::CNLending<'_>>::NR {
         let pos = self.pos.pos.ref_node();
-        use hyperast::types::NodeStore;
+        
         let kind = *self.pos.types.last().unwrap();
         super::NodeRefK {
             stores: self.stores,
@@ -241,8 +241,8 @@ where
             return false;
         }
         let mut s = self.pos.pos.ref_node();
-        let n = self.pos.stack.last().unwrap();
-        let Some(stack) =
+        let _n = self.pos.stack.last().unwrap();
+        let Some(_stack) =
             goto_parent_virt(self.stores, &self.pos.stack, &self.pos.misc_stacks, &mut s)
         else {
             return false;
@@ -319,7 +319,7 @@ where
     for<'t> LendT<'t, HAST>: WithRoles,
     for<'t> LendT<'t, HAST>: WithPrecompQueries,
 {
-    use crate::Cursor;
+    
     let mut field_id = Default::default();
     let mut has_later_siblings = false;
     let mut has_later_named_siblings = false;
@@ -355,7 +355,7 @@ where
             loop {
                 o += num::one();
                 use hyperast::types::Children;
-                use hyperast::types::WithChildren;
+                
                 let Some(sib) = cs.get(o) else {
                     break;
                 };
@@ -429,6 +429,7 @@ where
     }
 }
 
+#[allow(dead_code)]
 fn role<'hast, HAST: HyperAST>(
     stores: &'hast HAST,
     pos: &mut impl CursorHead<HAST::IdN, HAST::Idx>,
@@ -480,7 +481,7 @@ where
 }
 
 fn goto_parent<'hast, HAST: HyperAST>(
-    stores: &'hast HAST,
+    _stores: &'hast HAST,
     stack: &mut Vec<LendT<'hast, HAST>>,
     types: &mut Vec<<HAST::TS as TypeStore>::Ty>,
     misc_stacks: &mut MiscStacks<impl super::BitSet>,
@@ -503,7 +504,7 @@ where
 }
 
 fn goto_parent_virt<'a, 'hast, HAST: HyperAST>(
-    stores: &'hast HAST,
+    _stores: &'hast HAST,
     mut stack: &'a [LendT<'hast, HAST>],
     misc_stacks: &MiscStacks<impl super::BitSet>,
     pos: &mut impl CursorHead<HAST::IdN, HAST::Idx>,
@@ -535,7 +536,7 @@ where
     HAST::IdN: Copy,
 {
     use hyperast::types::NodeStore;
-    let Some(p) = pos.parent() else {
+    let Some(_p) = pos.parent() else {
         return false;
     };
     let prev_t = types.pop().unwrap();
@@ -543,7 +544,7 @@ where
     let Some(n) = stack.last() else {
         return false;
     };
-    use hyperast::types::Children;
+    
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&(pos.offset() + num::one())) else {
         if misc_stacks.hiddens.bit(stack.len() - 1) {
@@ -578,14 +579,14 @@ fn goto_first_child_internal<'hast, HAST: HyperAST>(
 where
     HAST::IdN: Copy,
 {
-    use hyperast::types::{Children, NodeStore, WithChildren};
+    use hyperast::types::{NodeStore, WithChildren};
     let mut o = num::zero();
     let (id, n, k) = {
         let n = stack.last().unwrap();
         let Some(cs) = n.children() else {
             return false;
         };
-        let k = decomp_t!(HAST::TS, n);
+        let _k = decomp_t!(HAST::TS, n);
         let mut cs = cs.iter_children();
         loop {
             let Some(id) = cs.next() else {

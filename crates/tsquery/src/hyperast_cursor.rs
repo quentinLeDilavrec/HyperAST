@@ -1,10 +1,10 @@
 use crate::{CNLending, StatusLending};
 
-use super::{Cursor, Node as _, Status, Symbol, TreeCursorStep};
+use super::{Node as _, Status, Symbol, TreeCursorStep};
 use hyperast::position::TreePath;
 use hyperast::position::TreePathMut;
 use hyperast::types::{HyperAST, HyperASTShared, TypeStore};
-use hyperast::types::{HyperType, LabelStore, Labeled, NodeStore, RoleStore, Tree};
+use hyperast::types::{HyperType, LabelStore, Labeled, RoleStore, Tree};
 use hyperast::types::{WithPrecompQueries, WithRoles};
 
 pub type TreeCursor<'hast, HAST> = Node<'hast, HAST>;
@@ -278,7 +278,7 @@ where
             return TreeCursorStep::None;
         };
         let n = self.stores.node_store().resolve(p);
-        use hyperast::types::Children;
+
         use hyperast::types::WithChildren;
         let Some(node) = n.child(self.pos.offset().unwrap()) else {
             if self.stores.resolve_type(p).is_hidden() {
@@ -428,7 +428,7 @@ where
 
     fn text<'s, 'l>(
         &'s self,
-        text_provider: <Self as super::TextLending<'l>>::TP,
+        _text_provider: <Self as super::TextLending<'l>>::TP,
     ) -> super::BiCow<'s, 'l, str> {
         let id = self.pos.node().unwrap();
         use hyperast::types::NodeStore;

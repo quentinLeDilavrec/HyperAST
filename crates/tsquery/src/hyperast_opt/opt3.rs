@@ -6,20 +6,20 @@
 use hyperast::position::structural_pos;
 use hyperast::types;
 
-use types::{Childrn, HyperAST, LangRef, NodeStore as _, TypeStore};
-use types::{HyperASTShared, HyperType, LabelStore, Labeled, RoleStore, Tree};
+use types::{HyperAST, TypeStore};
+use types::{HyperASTShared, HyperType, RoleStore};
 use types::{LendT, NodeId};
-use types::{WithChildren, WithPrecompQueries, WithRoles};
+use types::{WithPrecompQueries, WithRoles};
 
-use structural_pos::{CursorHead as _, CursorHeadMove as _};
+use structural_pos::CursorHead as _;
 use structural_pos::{CursorWithPersistence, PersistedNode};
 
 use crate::StatusLending;
-use crate::{Symbol, TreeCursorStep};
+use crate::TreeCursorStep;
 
 use super::CursorStatus;
 use super::cursor_utils;
-use super::cursor_utils::{has_child_with_field_id, kind, text};
+use super::cursor_utils::kind;
 
 pub struct PersistCursor<IdN, Idx> {
     pub pos: CursorWithPersistence<IdN, Idx>,
@@ -32,7 +32,7 @@ pub type TreeCursor<'hast, HAST: HyperASTShared> =
 
 pub fn tree_cursor<'hast, HAST: HyperAST>(
     stores: &'hast HAST,
-    mut pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
+    pos: CursorWithPersistence<HAST::IdN, HAST::Idx>,
 ) -> TreeCursor<'hast, HAST> {
     let p = pos.persist();
     let pos = PersistCursor { pos, p };
@@ -157,7 +157,7 @@ where
     for<'t> LendT<'t, HAST>: WithRoles,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    use crate::Cursor;
+    
     let mut field_id = Default::default();
     let mut has_later_siblings = false;
     let mut has_later_named_siblings = false;
@@ -188,7 +188,7 @@ where
             // go right
             loop {
                 o += num::one();
-                use hyperast::types::Children;
+                
                 use hyperast::types::WithChildren;
                 let Some(sib) = n.child(&o) else {
                     break;

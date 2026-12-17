@@ -47,6 +47,7 @@ pub type ImmGraph<HAST, Acc> =
 
 #[derive(Clone)]
 pub struct ErazedFcts {
+    #[allow(dead_code)]
     erzd: std::sync::Arc<dyn Opaque + Send + Sync>,
 }
 

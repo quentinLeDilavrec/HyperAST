@@ -287,7 +287,7 @@ fn report_archetypes(files: &[JavaFile], trees: &[tree_sitter::Tree]) {
             );
         }
         #[cfg(feature = "subtree-stats")]
-        eprintln!("{:?}", inner.stats());
+        eprintln!("{}", inner.stats());
     }
     run::<policy::VecPolicy>(files, trees);
     run::<policy::ByHeight<policy::VecPolicy>>(files, trees);

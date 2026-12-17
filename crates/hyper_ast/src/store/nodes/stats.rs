@@ -82,3 +82,57 @@ impl NodeStoreStats {
         counts[height as usize] += 1;
     }
 }
+
+/// One line per height, with the number of
+/// - `total`: subtrees built, i.e., before deduplication
+/// - `unique`: subtrees that were new, i.e., after deduplication
+/// - `structural`: subtrees with a structure (kinds only) not seen before
+/// - `label`: subtrees with a structure and labels not seen before
+impl std::fmt::Display for NodeStoreStats {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n = [
+            &self.height_counts_non_dedup,
+            &self.height_counts,
+            &self.height_counts_structural,
+            &self.height_counts_label,
+        ]
+        .iter()
+        .map(|v| v.len())
+        .max()
+        .unwrap_or(0);
+        let at = |v: &[u32], h: usize| v.get(h).copied().unwrap_or(0);
+        writeln!(
+            f,
+            "{:>6} {:>10} {:>10} {:>7} {:>10} {:>10}",
+            "height", "total", "unique", "dedup%", "structural", "label"
+        )?;
+        let mut sums = [0u64; 4];
+        for h in 0..n {
+            let row = [
+                at(&self.height_counts_non_dedup, h),
+                at(&self.height_counts, h),
+                at(&self.height_counts_structural, h),
+                at(&self.height_counts_label, h),
+            ];
+            for (s, x) in sums.iter_mut().zip(row) {
+                *s += x as u64;
+            }
+            let dedup = if row[0] == 0 {
+                0.0
+            } else {
+                100.0 * (1.0 - row[1] as f64 / row[0] as f64)
+            };
+            writeln!(
+                f,
+                "{:>6} {:>10} {:>10} {:>6.1}% {:>10} {:>10}",
+                h, row[0], row[1], dedup, row[2], row[3]
+            )?;
+        }
+        let dedup = 100.0 * (1.0 - sums[1] as f64 / sums[0].max(1) as f64);
+        writeln!(
+            f,
+            "{:>6} {:>10} {:>10} {:>6.1}% {:>10} {:>10}",
+            "all", sums[0], sums[1], dedup, sums[2], sums[3]
+        )
+    }
+}

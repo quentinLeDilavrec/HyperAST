@@ -83,6 +83,68 @@ mod legion_storages {
         }
     }
 
+    use legion::internals::storage::raw_alloc::RawAlloc;
+
+    /// One `RawAlloc` and a length per archetype, no versions nor epochs.
+    pub struct RawCol<T> {
+        archetypes: Vec<(RawAlloc<T>, usize)>,
+    }
+
+    impl<T> Default for RawCol<T> {
+        fn default() -> Self {
+            Self { archetypes: vec![] }
+        }
+    }
+
+    // SAFETY: the column owns its elements like a `Vec<T>` does
+    unsafe impl<T: Send> Send for RawCol<T> {}
+    unsafe impl<T: Sync> Sync for RawCol<T> {}
+
+    impl<T> Drop for RawCol<T> {
+        fn drop(&mut self) {
+            for (raw, len) in &mut self.archetypes {
+                // SAFETY: the first `len` elements are initialised, and owned by the column
+                unsafe {
+                    std::ptr::drop_in_place(std::ptr::slice_from_raw_parts_mut(
+                        raw.ptr().as_ptr(),
+                        *len,
+                    ))
+                };
+            }
+        }
+    }
+
+    impl<T: Compo> Col<T> for RawCol<T> {
+        fn add_archetype(&mut self, archetype: u32) {
+            while self.archetypes.len() <= archetype as usize {
+                self.archetypes.push((RawAlloc::new(0), 0));
+            }
+        }
+        #[inline]
+        fn push(&mut self, archetype: u32, value: T) {
+            let (raw, len) = &mut self.archetypes[archetype as usize];
+            if *len == raw.capacity() {
+                raw.grow((raw.capacity() * 2).max(4));
+            }
+            // SAFETY: there is room for one more element
+            unsafe { raw.ptr().as_ptr().add(*len).write(value) };
+            *len += 1;
+        }
+        #[inline]
+        fn get(&self, archetype: u32, index: u32) -> Option<&T> {
+            let (raw, len) = self.archetypes.get(archetype as usize)?;
+            // SAFETY: the first `len` elements are initialised
+            ((index as usize) < *len).then(|| unsafe { &*raw.ptr().as_ptr().add(index as usize) })
+        }
+    }
+
+    /// Our own columns on top of `legion`'s `RawAlloc`
+    pub struct RawPolicy;
+    impl Policy for RawPolicy {
+        type Col<T: Compo> = RawCol<T>;
+        const NAME: &'static str = "raw";
+    }
+
     /// `legion`'s default storage, all the components of an archetype in a contiguous buffer
     pub struct PackedPolicy;
     impl Policy for PackedPolicy {

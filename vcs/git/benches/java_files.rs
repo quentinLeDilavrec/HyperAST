@@ -165,6 +165,7 @@ macro_rules! append_policy {
 }
 use hyperast::store::nodes::append_only::storage as policy;
 append_policy!(bench_append_vec, policy::VecPolicy, "append_only/vec");
+append_policy!(bench_append_raw, policy::RawPolicy, "append_only/raw");
 append_policy!(bench_append_packed, policy::PackedPolicy, "append_only/packed");
 append_policy!(bench_append_plain, policy::PlainPolicy, "append_only/plain");
 append_policy!(bench_append_interleaved, policy::InterleavedPolicy, "append_only/interleaved");
@@ -193,7 +194,7 @@ fn java_files(c: &mut Criterion) {
     bench_bevy(c, &files, &trees, bytes, Some(expected));
     bench_hecs(c, &files, &trees, bytes, Some(expected));
     bench_boxed(c, &files, &trees, bytes, Some(expected));
-    for f in [bench_append_vec, bench_append_packed, bench_append_plain, bench_append_interleaved] {
+    for f in [bench_append_vec, bench_append_raw, bench_append_packed, bench_append_plain, bench_append_interleaved] {
         f(c, &files, &trees, bytes, Some(expected));
     }
 }

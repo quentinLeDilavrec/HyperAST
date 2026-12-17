@@ -186,6 +186,8 @@ fn check(spec: Spec) {
     use crate::store::nodes::append_only::storage as policy;
     let ao = check_backend(&mut Append::<policy::VecPolicy>::default(), |b| &b.0, &spec);
     assert_eq!(l, ao, "legion and append_only/vec disagree");
+    let ao = check_backend(&mut Append::<policy::RawPolicy>::default(), |b| &b.0, &spec);
+    assert_eq!(l, ao, "legion and append_only/raw disagree");
     let ao = check_backend(&mut Append::<policy::PackedPolicy>::default(), |b| &b.0, &spec);
     assert_eq!(l, ao, "legion and append_only/packed disagree");
     let ao = check_backend(&mut Append::<policy::PlainPolicy>::default(), |b| &b.0, &spec);

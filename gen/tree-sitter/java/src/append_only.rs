@@ -28,7 +28,6 @@ use hyperast::{
     },
     types::LabelStore as LabelStoreTrait,
 };
-use std::collections::HashMap;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
@@ -61,7 +60,7 @@ pub struct JavaTreeGen<
     pub _p: PhantomData<TS>,
 }
 
-pub type MDCache = HashMap<NodeIdentifier, MD>;
+pub type MDCache = std::collections::HashMap<NodeIdentifier, MD, rustc_hash::FxBuildHasher>;
 
 // NOTE only keep compute intensive metadata (where space/time tradeoff is worth storing)
 // eg. decls refs, maybe hashes but not size and height

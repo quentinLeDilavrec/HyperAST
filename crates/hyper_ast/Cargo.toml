@@ -12,6 +12,7 @@ workspace = true
 num = "0.4.0"
 cfg-if = "1.0"
 hashbrown = { version = "0.15.5", optional = true }
+rustc-hash = "2"
 
 # $ logging
 log = "0.4.6"

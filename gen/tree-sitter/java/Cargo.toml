@@ -15,6 +15,7 @@ bitvec = "1.0.1"
 string-interner = { version = "0.18.0", optional = true }
 cfg-if = "1.0"
 hashbrown = { version = "0.15.5", optional = true }
+rustc-hash = "2"
 log = { version = "0.4.6" }
 
 hyperast = { path = "../../../crates/hyper_ast", default-features = false }

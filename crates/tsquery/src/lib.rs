@@ -24,14 +24,16 @@ pub mod default_impls;
 pub mod hyperast_cursor;
 #[cfg(feature = "hyperast")]
 pub mod hyperast_opt;
+#[cfg(feature = "hyperast")]
 pub mod stepped_query;
+#[cfg(feature = "hyperast")]
 pub mod stepped_query_imm;
+#[cfg(feature = "tsg")]
 pub mod tsg;
 
+#[cfg(feature = "hyperast")]
 pub mod cursor_on_unbuild;
 
-use hyperast::types::HyperAST;
-use hyperast::types::NLending;
 pub use tree_sitter::CaptureQuantifier;
 pub use tree_sitter::Language;
 pub use tree_sitter::Point;
@@ -506,9 +508,13 @@ impl<Node: self::Node> QueryMatch<Node> {
     }
 }
 
+#[cfg(feature = "hyperast")]
 mod precompute_pattern_predicate;
+#[cfg(feature = "hyperast")]
 pub use precompute_pattern_predicate::PreparedQuerying;
+#[cfg(feature = "hyperast")]
 mod graph_overlaying;
+#[cfg(feature = "hyperast")]
 pub use graph_overlaying::PreparedOverlay;
 
 pub trait Opaque {

@@ -11,7 +11,8 @@ use super::world::{self, World};
 use crate::store::nodes::Compo as Component;
 
 pub struct NodeStore<P: Policy = VecPolicy> {
-    dedup: hashbrown::HashMap<NodeIdentifier, (), ()>,
+    /// one table per height if [`Policy::DEDUP_BY_HEIGHT`], only the first one otherwise
+    dedup: Vec<hashbrown::HashMap<NodeIdentifier, (), ()>>,
     #[doc(hidden)]
     pub inner: NodeStoreInner<P>,
 }
@@ -86,6 +87,17 @@ impl<P: Policy> NodeStoreInner<P> {
     pub fn len(&self) -> usize {
         self.internal.len()
     }
+    /// The height bucket of the node, see [`Policy::bucket`].
+    ///
+    /// With [`Policy::SPLIT_BY_HEIGHT`], nodes of a bucket below [`Policy::HEIGHT_CAP`] can all be processed in parallel,
+    /// they only depend on nodes of lower buckets.
+    pub fn bucket_of(&self, id: NodeIdentifier) -> Option<u32> {
+        self.internal.bucket_of(id.archetype)
+    }
+    /// `(archetype, number of nodes)` of the archetypes of a bucket, their ids are `AppendId { archetype, index: 0..len }`
+    pub fn archetypes_of_bucket(&self, bucket: usize) -> Vec<(u32, u32)> {
+        self.internal.archetypes_of_bucket(bucket)
+    }
     /// number of archetypes, see [`Policy::SPLIT_BY_HEIGHT`]
     pub fn archetype_count(&self) -> usize {
         self.internal.archetype_count()
@@ -128,12 +140,32 @@ impl<P: Policy> NodeStore<P> {
         hashable: &V,
         eq: Eq,
     ) -> PendingInsert<'a, P> {
+        self.prepare_insertion_by_height(0, hashable, eq)
+    }
+
+    /// Nodes of different heights are never equal, so with [`Policy::DEDUP_BY_HEIGHT`]
+    /// each height has its own (smaller) table. The same node must always be given the same height.
+    pub fn prepare_insertion_by_height<'a, Eq: Fn(EntryRef<P>) -> bool, V: std::hash::Hash>(
+        &'a mut self,
+        height: u32,
+        hashable: &V,
+        eq: Eq,
+    ) -> PendingInsert<'a, P> {
         let Self {
             dedup,
             inner: NodeStoreInner {
                 internal: backend, ..
             },
         } = self;
+        let bucket = if P::DEDUP_BY_HEIGHT {
+            P::bucket(height)
+        } else {
+            0
+        };
+        if dedup.len() <= bucket {
+            dedup.resize_with(bucket + 1, Default::default);
+        }
+        let dedup = &mut dedup[bucket];
         let hash = make_hash(&self.inner.hasher, hashable);
         let entry = dedup.raw_entry_mut().from_hash(hash, |symbol| {
             let r = eq(backend.entry(*symbol).unwrap());

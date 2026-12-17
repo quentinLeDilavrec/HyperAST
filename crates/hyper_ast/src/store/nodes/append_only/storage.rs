@@ -17,16 +17,43 @@ pub trait Policy: 'static + Send + Sync {
     /// Nodes with different heights go to different archetypes (each `(layout, height)` has its own id).
     /// The height of a node is the value of its `compo::Height` component, `0` if it has none (leaves).
     const SPLIT_BY_HEIGHT: bool = false;
+    /// One dedup table per height, see `NodeStore::prepare_insertion_by_height`
+    const DEDUP_BY_HEIGHT: bool = false;
+    /// Heights above this one share the bucket of this height, for archetypes and dedup tables.
+    ///
+    /// The nodes of a bucket below the cap all have the same height, so they do not depend on each other.
+    /// Those of the last bucket can, but the children of a node are always inserted before it,
+    /// so going through the bucket by index still is a valid bottom-up order.
+    const HEIGHT_CAP: u32 = u32::MAX;
+
+    /// The bucket of a height, see [`Policy::HEIGHT_CAP`]
+    #[inline]
+    fn bucket(height: u32) -> usize {
+        height.min(Self::HEIGHT_CAP) as usize
+    }
 }
 
-/// Same columns as `P`, but archetypes are also split by height.
-pub struct ByHeight<P>(std::marker::PhantomData<P>);
+/// Same columns as `P`, but splits by height the archetypes (`ARCH`) and/or the dedup tables (`DEDUP`).
+pub struct HeightSplit<P, const ARCH: bool, const DEDUP: bool, const CAP: u32 = { u32::MAX }>(
+    std::marker::PhantomData<P>,
+);
 
-impl<P: Policy> Policy for ByHeight<P> {
+impl<P: Policy, const ARCH: bool, const DEDUP: bool, const CAP: u32> Policy
+    for HeightSplit<P, ARCH, DEDUP, CAP>
+{
     type Col<T: Compo> = P::Col<T>;
-    const NAME: &'static str = "by_height";
-    const SPLIT_BY_HEIGHT: bool = true;
+    const NAME: &'static str = "height_split";
+    const SPLIT_BY_HEIGHT: bool = ARCH;
+    const DEDUP_BY_HEIGHT: bool = DEDUP;
+    const HEIGHT_CAP: u32 = CAP;
 }
+
+/// Archetypes split by height, heights over `CAP` are merged
+pub type ByHeight<P, const CAP: u32 = { u32::MAX }> = HeightSplit<P, true, false, CAP>;
+/// Dedup tables split by height
+pub type DedupByHeight<P> = HeightSplit<P, false, true>;
+/// Both
+pub type BothByHeight<P, const CAP: u32 = { u32::MAX }> = HeightSplit<P, true, true, CAP>;
 
 /// A `Vec` per archetype.
 pub struct VecPolicy;

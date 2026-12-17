@@ -640,7 +640,10 @@ where
             .add_height_non_dedup(metrics.height);
         // &metrics.hashs.structt,
 
-        let insertion = self.stores.node_store.prepare_insertion(hashable, eq);
+        let insertion = self
+            .stores
+            .node_store
+            .prepare_insertion_by_height(metrics.height, hashable, eq);
 
         let local = if let Some(compressed_node) = insertion.occupied_id() {
             let md = self.md_cache.get(&compressed_node).unwrap();

@@ -19,7 +19,7 @@ pub use inner::{
 };
 pub use inner::{eq_node, eq_node_cs, eq_space};
 
-pub use storage::{ByHeight, Col, Policy, VecPolicy};
+pub use storage::{BothByHeight, ByHeight, Col, DedupByHeight, HeightSplit, Policy, VecPolicy};
 pub use world::AppendId;
 
 /// Any component, see [`Compo`](crate::store::nodes::Compo)

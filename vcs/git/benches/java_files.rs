@@ -64,6 +64,12 @@ fn read_java_files(repo: &Repository, rev: &str) -> Vec<JavaFile> {
     files
 }
 
+/// `HYPERAST_BENCH_ONLY=name1,name2` only builds (and times) these backends, plus `legion_with_refs`
+/// that is the reference of the node counts. Everything runs when it is not set.
+fn selected(name: &str) -> bool {
+    std::env::var("HYPERAST_BENCH_ONLY").map_or(true, |v| v.split(',').any(|x| x == name))
+}
+
 /// Defines the benchmark of a backend from its java generator module and stores type.
 macro_rules! backend {
     ($fn:ident, $gen:ident, $stores:ty, $name:expr) => {
@@ -75,6 +81,9 @@ macro_rules! backend {
             expected: Option<usize>,
         ) -> usize {
             use hyperast_gen_ts_java::$gen::JavaTreeGen;
+            if expected.is_some() && !selected($name) {
+                return 0;
+            }
             // Sanity check, outside of the measurement: all backends must deduplicate the same way.
             let nodes_count = {
                 let (mut stores, mut md_cache) = (<$stores>::default(), Default::default());
@@ -206,6 +215,41 @@ append_policy!(
     "append_only/raw+by_height"
 );
 append_policy!(
+    bench_append_vec_dedup_by_height,
+    policy::DedupByHeight<policy::VecPolicy>,
+    "append_only/vec+dedup_by_height"
+);
+append_policy!(
+    bench_append_vec_both_by_height,
+    policy::BothByHeight<policy::VecPolicy>,
+    "append_only/vec+both_by_height"
+);
+append_policy!(
+    bench_append_vec_both_cap8,
+    policy::BothByHeight<policy::VecPolicy, 8>,
+    "append_only/vec+both_by_height<=8"
+);
+append_policy!(
+    bench_append_vec_both_cap16,
+    policy::BothByHeight<policy::VecPolicy, 16>,
+    "append_only/vec+both_by_height<=16"
+);
+append_policy!(
+    bench_append_vec_both_cap32,
+    policy::BothByHeight<policy::VecPolicy, 32>,
+    "append_only/vec+both_by_height<=32"
+);
+append_policy!(
+    bench_append_raw_both_by_height,
+    policy::BothByHeight<policy::RawPolicy>,
+    "append_only/raw+both_by_height"
+);
+append_policy!(
+    bench_append_raw_dedup_by_height,
+    policy::DedupByHeight<policy::RawPolicy>,
+    "append_only/raw+dedup_by_height"
+);
+append_policy!(
     bench_append_packed_by_height,
     policy::ByHeight<policy::PackedPolicy>,
     "append_only/packed+by_height"
@@ -224,15 +268,33 @@ fn report_archetypes(files: &[JavaFile], trees: &[tree_sitter::Tree]) {
         let inner = &mut stores.node_store.inner;
         eprintln!(
             "{}: {} nodes in {} archetypes",
-            P::NAME,
+            std::any::type_name::<P>().rsplit("::").next().unwrap_or(P::NAME),
             inner.len(),
             inner.archetype_count()
         );
+        if P::HEIGHT_CAP != u32::MAX {
+            let top: u32 = inner
+                .archetypes_of_bucket(P::HEIGHT_CAP as usize)
+                .iter()
+                .map(|(_, l)| l)
+                .sum();
+            eprintln!(
+                "  merged bucket (height >= {}): {} nodes, {:.1}% of the store, the rest is {} buckets processable in parallel",
+                P::HEIGHT_CAP,
+                top,
+                100.0 * top as f64 / inner.len() as f64,
+                P::HEIGHT_CAP,
+            );
+        }
         #[cfg(feature = "subtree-stats")]
         eprintln!("{:?}", inner.stats());
     }
     run::<policy::VecPolicy>(files, trees);
     run::<policy::ByHeight<policy::VecPolicy>>(files, trees);
+    run::<policy::DedupByHeight<policy::VecPolicy>>(files, trees);
+    run::<policy::BothByHeight<policy::VecPolicy, 8>>(files, trees);
+    run::<policy::BothByHeight<policy::VecPolicy, 16>>(files, trees);
+    run::<policy::BothByHeight<policy::VecPolicy, 32>>(files, trees);
 }
 
 fn java_files(c: &mut Criterion) {
@@ -254,9 +316,13 @@ fn java_files(c: &mut Criterion) {
         .iter()
         .map(|f| hyperast::tree_gen::utils_ts::tree_sitter_parse(&f.text, &language))
         .collect();
-    report_archetypes(&files, &trees);
+    if std::env::var_os("HYPERAST_BENCH_ONLY").is_none() {
+        report_archetypes(&files, &trees);
+    }
     let expected = bench_legion(c, &files, &trees, bytes, None);
-    bench_legion_ts_simp(c, &files, &trees, bytes);
+    if selected("legion_ts_simp") {
+        bench_legion_ts_simp(c, &files, &trees, bytes);
+    }
     bench_bevy(c, &files, &trees, bytes, Some(expected));
     bench_hecs(c, &files, &trees, bytes, Some(expected));
     bench_boxed(c, &files, &trees, bytes, Some(expected));
@@ -269,6 +335,13 @@ fn java_files(c: &mut Criterion) {
         bench_append_vec_by_height,
         bench_append_raw_by_height,
         bench_append_packed_by_height,
+        bench_append_vec_dedup_by_height,
+        bench_append_vec_both_by_height,
+        bench_append_raw_dedup_by_height,
+        bench_append_raw_both_by_height,
+        bench_append_vec_both_cap8,
+        bench_append_vec_both_cap16,
+        bench_append_vec_both_cap32,
     ] {
         f(c, &files, &trees, bytes, Some(expected));
     }

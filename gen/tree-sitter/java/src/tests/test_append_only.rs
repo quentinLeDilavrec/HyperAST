@@ -159,3 +159,68 @@ parametrized_test! { test_same_as_legion, text => {
     CASE_19,
     CASE_20,
 }
+
+/// Splitting by height gives the bottom-up order needed to process the nodes of a bucket in parallel.
+mod height_split {
+    use super::*;
+    use hyperast::store::nodes::append_only::{BothByHeight, Policy, VecPolicy};
+    use hyperast::types::{HyperAST, WithChildren, WithStats};
+
+    fn check<P: Policy>(text: &str, cap: u32, expect_merged: bool) {
+        let mut stores = SimpleStores::<TStore, P>::default();
+        let mut md_cache = Default::default();
+        let mut gen_ = JavaTreeGen::new(&mut stores, &mut md_cache);
+        let tree = tree_sitter_parse(text.as_bytes(), &crate::language());
+        let root = gen_
+            .generate_file(b"", text.as_bytes(), tree.walk())
+            .local
+            .compressed_node;
+
+        let mut stack = vec![root];
+        let mut seen = std::collections::HashSet::new();
+        let mut merged = 0;
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let bucket = stores.node_store.inner.bucket_of(id).unwrap();
+            let n = stores.resolve(&id);
+            let cs: Vec<_> = n.children().map_or(vec![], |cs| cs.collect());
+            if cs.is_empty() {
+                assert_eq!(bucket, 0, "leaves have no height");
+            } else {
+                assert_eq!(bucket, (n.height() as u32).min(cap), "bucket of {id}");
+                merged += (n.height() as u32 > cap) as usize;
+            }
+            for c in cs {
+                let cb = stores.node_store.inner.bucket_of(c).unwrap();
+                assert!(cb <= bucket, "a child is in a higher bucket");
+                if cb == bucket {
+                    // only possible in the merged bucket, where insertion order is the bottom-up order
+                    assert_eq!(bucket, cap);
+                    if c.archetype == id.archetype {
+                        assert!(c.index < id.index, "child inserted after its parent");
+                    }
+                }
+                stack.push(c);
+            }
+        }
+        // every archetype of a bucket below the cap holds nodes of a single height
+        for b in 0..cap as usize {
+            for (a, len) in stores.node_store.inner.archetypes_of_bucket(b) {
+                assert!(len > 0, "archetype {a}");
+            }
+        }
+        assert_eq!(merged > 0, expect_merged, "{merged} nodes over the cap {cap}");
+    }
+
+    #[test]
+    fn capped_split_is_bottom_up() {
+        check::<BothByHeight<VecPolicy, 4>>(CASE_20, 4, true);
+    }
+
+    #[test]
+    fn uncapped_split_is_bottom_up() {
+        check::<BothByHeight<VecPolicy, 1000>>(CASE_20, 1000, false);
+    }
+}

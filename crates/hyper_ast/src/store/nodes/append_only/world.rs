@@ -54,6 +54,8 @@ struct Archetype {
     /// component type, and index of its store
     slots: Box<[(TypeId, u32)]>,
     len: u32,
+    /// see [`Policy::bucket`]
+    bucket: u32,
 }
 
 pub(super) struct World<P> {
@@ -90,6 +92,23 @@ impl<P: Policy> World<P> {
         self.archetypes.len()
     }
 
+    pub(super) fn bucket_of(&self, archetype: u32) -> Option<u32> {
+        self.archetypes.get(archetype as usize).map(|a| a.bucket)
+    }
+
+    /// `(archetype, length)` of the archetypes of the bucket
+    pub(super) fn archetypes_of_bucket(&self, bucket: usize) -> Vec<(u32, u32)> {
+        let Some(l) = self.layouts.get(bucket) else {
+            return vec![];
+        };
+        let mut r: Vec<_> = l
+            .values()
+            .map(|a| (*a, self.archetypes[*a as usize].len))
+            .collect();
+        r.sort_unstable();
+        r
+    }
+
     /// Appends an entity, a component added twice is replaced by the last one.
     ///
     /// Moves the values out of the arena, `items` is left empty.
@@ -120,10 +139,11 @@ impl<P: Policy> World<P> {
             // SAFETY: the item was written by `add` with this type
             items.iter().find(|i| i.ty == h).map_or(0, |i| unsafe {
                 std::ptr::read_unaligned(at(i).cast::<crate::store::nodes::compo::Height>()).0
-            }) as usize
+            })
         } else {
             0
         };
+        let bucket = P::bucket(bucket);
         if self.layouts.len() <= bucket {
             self.layouts.resize_with(bucket + 1, Default::default);
         }
@@ -164,6 +184,7 @@ impl<P: Policy> World<P> {
         self.archetypes.push(Archetype {
             slots: slots.into(),
             len: 0,
+            bucket: bucket as u32,
         });
         self.layouts[bucket].insert(types, a);
         a

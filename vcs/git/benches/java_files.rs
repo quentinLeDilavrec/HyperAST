@@ -268,7 +268,10 @@ fn report_archetypes(files: &[JavaFile], trees: &[tree_sitter::Tree]) {
         let inner = &mut stores.node_store.inner;
         eprintln!(
             "{}: {} nodes in {} archetypes",
-            std::any::type_name::<P>().rsplit("::").next().unwrap_or(P::NAME),
+            std::any::type_name::<P>()
+                .rsplit("::")
+                .next()
+                .unwrap_or(P::NAME),
             inner.len(),
             inner.archetype_count()
         );

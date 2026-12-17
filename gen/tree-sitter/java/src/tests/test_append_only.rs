@@ -211,7 +211,11 @@ mod height_split {
                 assert!(len > 0, "archetype {a}");
             }
         }
-        assert_eq!(merged > 0, expect_merged, "{merged} nodes over the cap {cap}");
+        assert_eq!(
+            merged > 0,
+            expect_merged,
+            "{merged} nodes over the cap {cap}"
+        );
     }
 
     #[test]

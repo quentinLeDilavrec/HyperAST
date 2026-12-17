@@ -19,26 +19,33 @@ impl std::fmt::Display for AppendId {
 
 type Store = Box<dyn Any + Send + Sync>;
 
-/// An item of an entity being inserted, with the type erased operations of its column.
+/// A component of an entity being inserted. Its value is in the arena of the builder at `offset`,
+/// unaligned, and the fn pointers are the type erased operations of its column.
+#[derive(Clone, Copy)]
 pub(super) struct Item {
     pub(super) ty: TypeId,
-    pub(super) value: Box<dyn Any + Send + Sync>,
+    pub(super) offset: usize,
     pub(super) new_store: fn() -> Store,
     pub(super) add_archetype: fn(&mut dyn Any, u32),
-    pub(super) push: fn(&mut dyn Any, u32, Box<dyn Any + Send + Sync>),
+    /// moves the value out of the pointer, into the column
+    pub(super) push: unsafe fn(&mut dyn Any, u32, *const u8),
+    /// drops the value at the pointer
+    pub(super) drop_value: unsafe fn(*const u8),
 }
 
 impl Item {
-    pub(super) fn new<P: Policy, T: Compo>(value: T) -> Self {
+    pub(super) fn new<P: Policy, T: Compo>(offset: usize) -> Self {
         Item {
             ty: TypeId::of::<T>(),
-            value: Box::new(value),
+            offset,
             new_store: || Box::new(P::Col::<T>::default()),
             add_archetype: |s, a| s.downcast_mut::<P::Col<T>>().unwrap().add_archetype(a),
-            push: |s, a, v| {
-                let v = *v.downcast::<T>().unwrap_or_else(|_| unreachable!());
+            push: |s, a, p| {
+                // SAFETY: the caller guarantees `p` points to an initialised `T`, that it moves
+                let v = unsafe { std::ptr::read_unaligned(p.cast::<T>()) };
                 s.downcast_mut::<P::Col<T>>().unwrap().push(a, v)
             },
+            drop_value: |p| drop(unsafe { std::ptr::read_unaligned(p.cast::<T>()) }),
         }
     }
 }
@@ -54,6 +61,8 @@ pub(super) struct World<P> {
     stores: Vec<(TypeId, Store)>,
     archetypes: Vec<Archetype>,
     layouts: HashMap<Box<[TypeId]>, u32>,
+    /// reused to look up layouts without allocating
+    scratch: Vec<TypeId>,
     len: usize,
     _p: std::marker::PhantomData<P>,
 }
@@ -64,6 +73,7 @@ impl<P> Default for World<P> {
             stores: vec![],
             archetypes: vec![],
             layouts: Default::default(),
+            scratch: vec![],
             len: 0,
             _p: Default::default(),
         }
@@ -76,24 +86,41 @@ impl<P: Policy> World<P> {
     }
 
     /// Appends an entity, a component added twice is replaced by the last one.
-    pub(super) fn spawn(&mut self, mut items: Vec<Item>) -> AppendId {
+    ///
+    /// Moves the values out of the arena, `items` is left empty.
+    ///
+    /// # Safety
+    /// Each item must have been written at its offset in `arena`, and not moved out already.
+    pub(super) unsafe fn spawn(&mut self, items: &mut Vec<Item>, arena: &[u8]) -> AppendId {
+        let at = |i: &Item| unsafe { arena.as_ptr().add(i.offset) };
         items.sort_by_key(|i| i.ty); // stable
-        let mut sorted: Vec<Item> = Vec::with_capacity(items.len());
-        for i in items {
-            match sorted.last_mut() {
-                Some(last) if last.ty == i.ty => *last = i,
-                _ => sorted.push(i),
+        // keep the last of each run, in place
+        let mut w = 0;
+        for r in 0..items.len() {
+            if w > 0 && items[w - 1].ty == items[r].ty {
+                unsafe { (items[w - 1].drop_value)(at(&items[w - 1])) };
+                items[w - 1] = items[r];
+            } else {
+                items[w] = items[r];
+                w += 1;
             }
         }
-        let types: Box<[TypeId]> = sorted.iter().map(|i| i.ty).collect();
-        let a = match self.layouts.get(&types) {
+        items.truncate(w);
+
+        let mut types = std::mem::take(&mut self.scratch);
+        types.clear();
+        types.extend(items.iter().map(|i| i.ty));
+        let a = match self.layouts.get(&types[..]) {
             Some(a) => *a,
-            None => self.new_archetype(types, &sorted),
+            None => self.new_archetype(types.clone().into(), items),
         };
+        self.scratch = types;
+
         let arch = &mut self.archetypes[a as usize];
-        for (item, (_, s)) in sorted.into_iter().zip(arch.slots.iter()) {
-            (item.push)(&mut *self.stores[*s as usize].1, a, item.value);
+        for (item, (_, s)) in items.iter().zip(arch.slots.iter()) {
+            unsafe { (item.push)(&mut *self.stores[*s as usize].1, a, at(item)) };
         }
+        items.clear();
         let index = arch.len;
         arch.len += 1;
         self.len += 1;

@@ -1,10 +1,10 @@
 use std::{fmt::Debug, hash::Hash};
 
 use hyperast::types;
-use hyperast::types::{HyperAST, HyperASTShared, LendT, NodeId, RoleStore};
+use hyperast::types::{HyperAST, LendT, NodeId, RoleStore};
 use hyperast::types::{WithPrecompQueries, WithRoles, WithSerialization, WithStats};
 
-use crate::{ArrayStr, CaptureId, StatusLending, hyperast_cursor::NodeR};
+use crate::hyperast_cursor::NodeR;
 
 use tree_sitter_graph::{
     MatchLender, MatchLending, QueryWithLang,
@@ -119,7 +119,7 @@ where
                 matchs,
             )
         };
-        let q = self;
+        let _q = self;
         let q = unsafe { std::mem::transmute::<&_, &_>(self) };
         let cursor = unsafe { std::mem::transmute::<&mut _, &mut _>(cursor) };
         MyQMatches {
@@ -281,6 +281,7 @@ where
         todo!()
     }
 
+    #[allow(unreachable_code)]
     fn named_children<'cursor>(
         &self,
         _cursor: &'cursor mut Self::Cursor,
@@ -382,7 +383,7 @@ where
         }
     }
 
-    fn nodes_for_capture_indexi(&self, index: Self::I) -> Option<NNN<'_, '_, Self>> {
+    fn nodes_for_capture_indexi(&self, _index: Self::I) -> Option<NNN<'_, '_, Self>> {
         todo!()
         // CapturedNodesIter {
         //     stores: self.stores,

@@ -253,7 +253,6 @@ pub mod tsg_impl {
     use std::fmt::Debug;
     use std::hash::Hash;
 
-    use hyperast::tree_gen;
     use hyperast::types;
     use hyperast::types::WithSerialization;
     use hyperast::types::WithStats;
@@ -295,7 +294,6 @@ pub mod tsg_impl {
         HAST::IdN: types::UniformNodeId,
     {
         fn kind(&self) -> &'static str {
-            use hyperast::position::position_accessors::SolvedPosition;
             let n = self.pos.node();
             let n = self.stores.resolve_type(&n);
             use hyperast::types::HyperType;
@@ -338,7 +336,6 @@ pub mod tsg_impl {
         }
 
         fn text(&self) -> String {
-            use hyperast::position::position_accessors::SolvedPosition;
             hyperast::nodes::TextSerializer::new(&self.stores, self.pos.node()).to_string()
         }
 
@@ -360,9 +357,10 @@ pub mod tsg_impl {
             todo!()
         }
 
+        #[allow(unreachable_code)]
         fn named_children<'cursor>(
             &self,
-            cursor: &'cursor mut Self::Cursor,
+            _cursor: &'cursor mut Self::Cursor,
         ) -> impl ExactSizeIterator<Item = Self>
         where
             Self: 'cursor,
@@ -464,8 +462,8 @@ pub mod tsg_impl {
 
         fn matches<'a>(
             &self,
-            cursor: &mut Self::Cursor,
-            node: &<Self as graph::NodeLending<'a>>::SNode,
+            _cursor: &mut Self::Cursor,
+            _node: &<Self as graph::NodeLending<'a>>::SNode,
         ) -> <Self as tree_sitter_graph::MatchesLending<'a>>::Matches {
             todo!()
             // let matchs = self
@@ -600,6 +598,7 @@ pub mod tsg_impl {
         HAST: HyperASTShared,
         P = PersistedNode<<HAST as HyperASTShared>::IdN, <HAST as HyperASTShared>::Idx>,
     > {
+        #[allow(dead_code)]
         stores: HAST,
         index: CaptureId,
         inner: &'x [crate::Capture<Node<HAST, P>>],
@@ -641,6 +640,7 @@ pub mod tsg_impl {
     pub struct ExtendingStringQuery<Q = tree_sitter::Query, L = tree_sitter::Language> {
         pub(crate) query: Option<Q>,
         pub(crate) acc: String,
+        #[allow(dead_code)]
         pub(crate) precomputeds: Option<Box<dyn crate::utils::ArrayStr>>,
         pub(crate) language: Option<L>,
     }
@@ -667,6 +667,7 @@ pub mod tsg_impl {
             }
         }
     }
+    #[allow(dead_code)]
     type IdF = u16;
 
     impl<HAST> tree_sitter_graph::ExtendedableQuery

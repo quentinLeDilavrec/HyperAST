@@ -15,6 +15,7 @@ use hyperast::types::LendT;
 use hyperast::types::{ETypeStore, StoreRefAssoc};
 
 #[cfg(feature = "tsg")]
+#[allow(dead_code)]
 type ImmFcts<HAST, Acc> = tree_sitter_graph::functions::Functions<
     tree_sitter_graph::graph::Graph<crate::stepped_query_imm::Node<HAST, Acc>>,
 >;
@@ -152,8 +153,6 @@ where
         label: Option<&str>,
     ) -> Result<usize, String> {
         // NOTE I had to do a lot of unsafe magic :/
-        use tree_sitter_graph::functions;
-        use tree_sitter_graph::graph::Graph;
         let cancellation_flag = tree_sitter_graph::NoCancellation;
         let mut globals = tree_sitter_graph::Variables::new();
         let mut graph = tree_sitter_graph::graph::Graph::default();
@@ -346,8 +345,8 @@ pub fn configure<'a, 'g, 'b, G>(
 
 #[cfg(feature = "tsg")]
 pub fn init_globals<Node>(
-    globals: &mut tree_sitter_graph::Variables,
-    graph: &mut tree_sitter_graph::graph::Graph<Node>,
+    _globals: &mut tree_sitter_graph::Variables,
+    _graph: &mut tree_sitter_graph::graph::Graph<Node>,
 ) {
     // globals
     //     .add(ROOT_NODE_VAR.into(), graph.add_graph_node().into())

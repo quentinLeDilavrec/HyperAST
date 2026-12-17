@@ -1,17 +1,16 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use hyperast::position;
 use hyperast::position::TreePathMut;
 use hyperast::tree_gen;
 use hyperast::tree_gen::WithLabel;
 use hyperast::types;
+use hyperast::types::Role;
 use hyperast::types::{ETypeStore, NodeId};
 use hyperast::types::{HyperAST, HyperASTShared, LendT};
-use hyperast::types::{Role, RoleStore};
 use hyperast::types::{WithRoles, WithSerialization, WithStats};
 
-use crate::{CaptureId, StatusLending, hyperast_cursor::NodeR};
+use crate::{CaptureId, hyperast_cursor::NodeR};
 
 use tree_sitter_graph::{
     MatchLender, MatchLending, MatchesLending, QueryWithLang,
@@ -492,11 +491,11 @@ where
         self.i as usize
     }
 
-    fn syn_node_ref(&self, node: &NNN<'_, '_, Self>) -> graph::SyntaxNodeRef {
+    fn syn_node_ref(&self, _node: &NNN<'_, '_, Self>) -> graph::SyntaxNodeRef {
         todo!()
     }
 
-    fn node(&self, s: Self::Simple) -> NNN<'_, '_, Self> {
+    fn node(&self, _s: Self::Simple) -> NNN<'_, '_, Self> {
         todo!()
     }
 }

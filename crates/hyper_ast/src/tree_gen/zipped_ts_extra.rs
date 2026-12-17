@@ -796,6 +796,8 @@ where
             let children_is_empty = acc.simple.children.is_empty();
 
             let vacant = insertion.vacant();
+            #[cfg(feature = "subtree-stats")]
+            (vacant.1.1.stats()).add_height_dedup(metrics.height, metrics.hashs);
             let node_store = &*vacant.1.1;
             let stores = SimpleStores {
                 type_store,
@@ -814,8 +816,6 @@ where
             }
             .add_md(&mut dyn_builder);
 
-            #[cfg(feature = "subtree-stats")]
-            (vacant.1.1.stats()).add_height_dedup(metrics.height, metrics.hashs);
             let hashs = metrics.add_md_metrics(&mut dyn_builder, children_is_empty);
             hashs.persist(&mut dyn_builder);
 

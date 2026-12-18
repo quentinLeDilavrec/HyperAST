@@ -20,6 +20,22 @@ use crate::utils::ArrayStr;
 use crate::utils::SafeUpcast;
 
 impl Query {
+    /// Compiles `source`, which may contain several patterns, for `language`.
+    ///
+    /// Patterns are numbered ([`PatternId`]) in the order they appear in `source`.
+    /// Fails with a [`QueryError`] on syntax errors, unknown node types, fields or
+    /// captures, invalid predicates (wrong arity, invalid regex, ...) and patterns
+    /// that can never match.
+    ///
+    /// ```
+    /// use tsq_runner::{Query, QueryErrorKind};
+    ///
+    /// let q = Query::new("(identifier) @a (string_literal) @b", tree_sitter_java::language()).unwrap();
+    /// assert_eq!(q.pattern_count(), 2);
+    ///
+    /// let err = Query::new("(not_a_node)", tree_sitter_java::language()).err().unwrap();
+    /// assert_eq!(err.kind, QueryErrorKind::NodeType);
+    /// ```
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
         let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
         // SAFETY: see the layout checks in `ffi_extra`
@@ -405,6 +421,12 @@ impl Query {
         Ok(query)
     }
 
+    /// Builds a single query out of several sources, one after the other.
+    ///
+    /// Captures with the same name are shared across sources.
+    ///
+    /// WIP: only partially supported. Merging sources that use text predicates or
+    /// precomputed patterns hits a `todo!()`.
     pub fn big(
         mut source: impl Iterator<Item = impl AsRef<str>>,
         language: Language,
@@ -515,10 +537,13 @@ impl Query {
 }
 
 impl Query {
+    /// Quantifier of capture `cid` inside pattern `pid`.
     pub fn quant(&self, pid: PatternId, cid: CaptureId) -> CaptureQuantifier {
         self.capture_quantifiers_vec[pid.to_usize()][cid.to_usize()]
     }
 
+    /// Patterns in which capture `cid` is guaranteed to be present
+    /// (quantifier `One` or `OneOrMore`).
     pub fn quants(&self, cid: CaptureId) -> impl Iterator<Item = PatternId> {
         self.capture_quantifiers_vec
             .iter()
@@ -532,10 +557,13 @@ impl Query {
             })
     }
 
+    /// Total number of patterns, including disabled ones.
     pub fn pattern_count(&self) -> usize {
         self.patterns.len()
     }
 
+    /// Number of patterns that are not disabled, see [`Query::disable_pattern`]
+    /// and [`Query::with_one_pattern_enabled`].
     pub fn enabled_pattern_count(&self) -> usize {
         self.enabled_pattern_count as usize
     }
@@ -548,11 +576,15 @@ impl Query {
         self.wildcard_root_pattern_count as usize
     }
 
+    /// Rank of `pid` among the enabled patterns, `None` if it is disabled.
+    ///
+    /// Disabling a pattern shifts the rank of all the enabled patterns after it.
     pub fn enabled_pattern_index(&self, pid: PatternId) -> Option<u16> {
         let i = self.enabled_pattern_map[pid.to_usize()];
         (i != u16::MAX).then_some(i)
     }
 
+    /// Start byte, in the query source, of each enabled pattern (in pattern order).
     pub fn get_each_pat_start_byte(&self) -> Vec<usize> {
         let mut r = vec![];
         for (i, j) in self.enabled_pattern_map.iter().enumerate() {
@@ -563,6 +595,7 @@ impl Query {
         r
     }
 
+    /// Index of the capture called `name` (without the leading `@`), if any.
     pub fn capture_index_for_name(&self, name: &str) -> Option<CaptureId> {
         self.capture_names
             .iter()
@@ -570,6 +603,7 @@ impl Query {
             .map(|i| CaptureId::new(i as u32))
     }
 
+    /// Quantifiers of all the captures of the pattern number `index`.
     pub fn capture_quantifiers(
         &self,
         index: usize,
@@ -577,12 +611,20 @@ impl Query {
         self.capture_quantifiers_vec[index].clone()
     }
 
+    /// Name of capture `i` (without the leading `@`).
     pub fn capture_name(&self, i: CaptureId) -> &'static str {
         self.capture_names[i.to_usize()]
     }
 }
 
 impl Query {
+    /// Disables a pattern, it won't match anymore.
+    ///
+    /// The pattern still counts in [`Query::pattern_count`] and keeps its [`PatternId`],
+    /// but it is removed from [`Query::enabled_pattern_count`],
+    /// [`Query::wildcard_root_pattern_count`] (if it was wildcard rooted) and the
+    /// enabled indexes ([`Query::enabled_pattern_index`]) of the following patterns shift.
+    /// Disabling an already disabled pattern is a no-op.
     pub fn disable_pattern(&mut self, pattern_index: PatternId) {
         for (i, pattern) in self.pattern_map.iter().enumerate() {
             if pattern.pattern_index == pattern_index
@@ -608,6 +650,40 @@ impl Query {
         // TODO check if the quantifier vec should also be updated
     }
 
+    /// Disables every pattern but one, equivalent to calling [`Query::disable_pattern`]
+    /// on all the others.
+    ///
+    /// # Surprising index
+    ///
+    /// `i` is **not** a [`PatternId`] (the order of the patterns in the query source).
+    /// It is a position in the query's internal pattern table, where patterns whose root
+    /// is a wildcard (`(_)`, see [`Query::wildcard_root_pattern_count`]) come *first*,
+    /// followed by the other patterns.
+    ///
+    /// ```
+    /// use tsq_runner::Query;
+    ///
+    /// //          pattern 0   pattern 1          pattern 2
+    /// let src = "(_) @w\n(identifier) @a\n(_) @v";
+    /// let lang = || tree_sitter_java::language();
+    ///
+    /// // The table is [pattern 0, pattern 2, pattern 1]: both wildcard rooted patterns first.
+    /// // So `i = 1` keeps the *third* pattern of the source, not the second...
+    /// let q = Query::new(src, lang()).unwrap().with_one_pattern_enabled(1).ok().unwrap();
+    /// assert_eq!(q.get_each_pat_start_byte(), vec![src.rfind("(_)").unwrap()]);
+    ///
+    /// // ...and `i = 2` is the one that keeps the second pattern, `(identifier)`.
+    /// let q = Query::new(src, lang()).unwrap().with_one_pattern_enabled(2).ok().unwrap();
+    /// assert_eq!(q.get_each_pat_start_byte(), vec![src.find("(identifier)").unwrap()]);
+    /// ```
+    ///
+    /// Without wildcard rooted patterns the table is ordered by the root node type
+    /// (an internal symbol id), which is not the source order either, so do not rely on
+    /// `i` matching a [`PatternId`] in general.
+    ///
+    /// # Errors
+    ///
+    /// Gives the query back if `i` is out of range, i.e. `i >= enabled_pattern_count()`.
     #[allow(clippy::result_large_err)]
     pub fn with_one_pattern_enabled(mut self, i: u16) -> Result<Self, Self> {
         if i == u16::MAX

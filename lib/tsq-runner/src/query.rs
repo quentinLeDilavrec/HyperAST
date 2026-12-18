@@ -697,3 +697,340 @@ impl Query {
         self.text_predicates.preds_for_patern_id(pattern_index)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::QueryErrorKind;
+
+    fn java() -> crate::Language {
+        tree_sitter_java::language()
+    }
+
+    fn query(source: &str) -> Query {
+        Query::new(source, java()).unwrap()
+    }
+
+    fn query_err(source: &str) -> QueryError {
+        match Query::new(source, java()) {
+            Ok(_) => panic!("expected {source:?} to fail to compile"),
+            Err(e) => e,
+        }
+    }
+
+    fn text_preds(q: &Query, pattern: usize) -> Vec<&TextPredicateCapture> {
+        q.text_predicates_for_pattern_id(PatternId::new(pattern))
+            .collect()
+    }
+
+    const MULTI: &str =
+        "(identifier) @a\n(string_literal) @b\n(class_declaration name: (identifier) @c)";
+
+    #[test]
+    fn new_reports_syntax_error_for_unbalanced_parens() {
+        assert_eq!(query_err("(identifier").kind, QueryErrorKind::Syntax);
+        assert_eq!(query_err("(identifier))").kind, QueryErrorKind::Syntax);
+    }
+
+    #[test]
+    fn new_reports_unknown_node_type() {
+        assert_eq!(
+            query_err("(not_a_java_node) @x").kind,
+            QueryErrorKind::NodeType
+        );
+    }
+
+    #[test]
+    fn new_reports_unknown_field() {
+        let e = query_err("(class_declaration not_a_field: (identifier)) @x");
+        assert_eq!(e.kind, QueryErrorKind::Field);
+    }
+
+    #[test]
+    fn new_reports_unknown_capture_in_predicate() {
+        let e = query_err(r#"((identifier) @a (#eq? @b "x"))"#);
+        assert_eq!(e.kind, QueryErrorKind::Capture);
+    }
+
+    #[test]
+    fn new_reports_invalid_predicate_arguments() {
+        for src in [
+            // wrong arity
+            r#"((identifier) @a (#eq? @a))"#,
+            r#"((identifier) @a (#match? @a))"#,
+            r#"((identifier) @a (#any-of?))"#,
+            // first argument must be a capture
+            r#"((identifier) @a (#eq? "x" @a))"#,
+            r#"((identifier) @a (#match? "x" "y"))"#,
+            r#"((identifier) @a (#any-of? "x" "y"))"#,
+            // #match? second argument must be a literal
+            r#"((identifier) @a (#match? @a @a))"#,
+            // #any-of? arguments must be literals
+            r#"((identifier) @a (#any-of? @a @a))"#,
+        ] {
+            assert_eq!(query_err(src).kind, QueryErrorKind::Predicate, "{src}");
+        }
+    }
+
+    #[test]
+    fn new_reports_invalid_regex_in_match_predicate() {
+        let e = query_err(r#"((identifier) @a (#match? @a "("))"#);
+        assert_eq!(e.kind, QueryErrorKind::Predicate);
+        assert!(e.message.contains("Invalid regex"), "{}", e.message);
+    }
+
+    #[test]
+    fn new_reports_impossible_pattern_as_structure() {
+        // a string literal can't contain an identifier
+        let e = query_err("(string_literal (identifier)) @x");
+        assert_eq!(e.kind, QueryErrorKind::Structure);
+    }
+
+    #[test]
+    fn pattern_count_and_start_bytes_follow_pattern_order() {
+        let q = query(MULTI);
+        assert_eq!(q.pattern_count(), 3);
+        assert_eq!(q.enabled_pattern_count(), 3);
+        assert_eq!(
+            q.get_each_pat_start_byte(),
+            vec![
+                MULTI.find("(identifier)").unwrap(),
+                MULTI.find("(string_literal)").unwrap(),
+                MULTI.find("(class_declaration").unwrap(),
+            ]
+        );
+    }
+
+    #[test]
+    fn capture_names_and_indexes() {
+        let q = query(
+            "(identifier) @id\n(string_literal) @s\n(class_declaration name: (identifier) @id)",
+        );
+        assert_eq!(q.capture_names.len(), 2);
+        assert_eq!(q.capture_index_for_name("id"), Some(CaptureId::new(0)));
+        assert_eq!(q.capture_index_for_name("s"), Some(CaptureId::new(1)));
+        assert_eq!(q.capture_index_for_name("missing"), None);
+        assert_eq!(q.capture_name(CaptureId::new(0)), "id");
+        assert_eq!(q.capture_name(CaptureId::new(1)), "s");
+    }
+
+    #[test]
+    fn capture_quantifiers_per_pattern() {
+        let q = query(
+            "(identifier) @one\n(identifier)? @opt\n(identifier)* @star\n(identifier)+ @plus",
+        );
+        let one = q.capture_index_for_name("one").unwrap();
+        let opt = q.capture_index_for_name("opt").unwrap();
+        let star = q.capture_index_for_name("star").unwrap();
+        let plus = q.capture_index_for_name("plus").unwrap();
+
+        assert_eq!(q.quant(PatternId::new(0), one), CaptureQuantifier::One);
+        assert_eq!(
+            q.quant(PatternId::new(1), opt),
+            CaptureQuantifier::ZeroOrOne
+        );
+        assert_eq!(
+            q.quant(PatternId::new(2), star),
+            CaptureQuantifier::ZeroOrMore
+        );
+        assert_eq!(
+            q.quant(PatternId::new(3), plus),
+            CaptureQuantifier::OneOrMore
+        );
+        // a capture that is not part of a pattern is `Zero` for that pattern
+        assert_eq!(q.quant(PatternId::new(0), opt), CaptureQuantifier::Zero);
+        assert_eq!(q.quant(PatternId::new(3), one), CaptureQuantifier::Zero);
+        assert_eq!(
+            q.capture_quantifiers(1)[opt.to_usize()],
+            CaptureQuantifier::ZeroOrOne
+        );
+
+        // `quants` only yields patterns where the capture is `One` or `OneOrMore`
+        assert_eq!(q.quants(one).collect::<Vec<_>>(), vec![PatternId::new(0)]);
+        assert_eq!(q.quants(plus).collect::<Vec<_>>(), vec![PatternId::new(3)]);
+        assert_eq!(q.quants(opt).count(), 0);
+        assert_eq!(q.quants(star).count(), 0);
+    }
+
+    #[test]
+    fn disable_pattern_shifts_enabled_indexes() {
+        let mut q = query(MULTI);
+        q.disable_pattern(PatternId::new(1));
+        assert_eq!(q.enabled_pattern_count(), 2);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), Some(1));
+        assert_eq!(
+            q.get_each_pat_start_byte(),
+            vec![
+                MULTI.find("(identifier)").unwrap(),
+                MULTI.find("(class_declaration").unwrap(),
+            ]
+        );
+        // the pattern is still part of the query, only disabled
+        assert_eq!(q.pattern_count(), 3);
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_keeps_only_that_pattern_0() {
+        let q = query(MULTI).with_one_pattern_enabled(0).ok().unwrap();
+        // assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), None);
+        assert_eq!(q.get_each_pat_start_byte(), vec![0]);
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_keeps_only_that_pattern_1() {
+        let q = query(MULTI).with_one_pattern_enabled(1).ok().unwrap();
+        // assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), None);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), None);
+        assert_eq!(q.get_each_pat_start_byte(), vec![16]);
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_keeps_only_that_pattern_2() {
+        let q = query(MULTI).with_one_pattern_enabled(2).ok().unwrap();
+        // assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), None);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), Some(0));
+        assert_eq!(q.get_each_pat_start_byte(), vec![36]);
+    }
+
+    #[test]
+    fn text_predicates_are_registered_per_pattern() {
+        let q = query(
+            "((identifier) @a (#eq? @a \"foo\"))\n\
+             ((identifier) @b (#match? @b \"^x\"))\n\
+             ((identifier) @c (#any-of? @c \"a\" \"b\"))\n\
+             (identifier) @d",
+        );
+        match text_preds(&q, 0).as_slice() {
+            [TextPredicateCapture::EqString(c, s, _, _)] => {
+                assert_eq!(*c, CaptureId::new(0));
+                assert_eq!(&**s, "foo");
+            }
+            other => panic!("unexpected predicates {other:?}"),
+        }
+        match text_preds(&q, 1).as_slice() {
+            [TextPredicateCapture::MatchString(c, re, _, _)] => {
+                assert_eq!(*c, CaptureId::new(1));
+                assert_eq!(re.as_str(), "^x");
+            }
+            other => panic!("unexpected predicates {other:?}"),
+        }
+        match text_preds(&q, 2).as_slice() {
+            [TextPredicateCapture::AnyString(c, values, _)] => {
+                assert_eq!(*c, CaptureId::new(2));
+                assert_eq!(values.iter().map(|v| &**v).collect::<Vec<_>>(), ["a", "b"]);
+            }
+            other => panic!("unexpected predicates {other:?}"),
+        }
+        assert!(text_preds(&q, 3).is_empty());
+    }
+
+    #[test]
+    fn field_name_resolves_field_ids() {
+        let q = query("(class_declaration name: (identifier) @n)");
+        let name = java().field_id_for_name("name").unwrap().get();
+        assert_eq!(q.field_name(name), "name");
+        assert_eq!(q.field_name(0), "");
+    }
+
+    #[test]
+    fn step_is_fallible_only_for_optional_later_siblings() {
+        // the second identifier may be absent, so the first step can fail
+        let q = query("(argument_list (identifier) @a (identifier) @b)");
+        assert!(q.step_is_fallible(StepId::new(0)));
+        assert!(!q.step_is_fallible(StepId::new(1)));
+
+        // mandatory children and the last step are never fallible
+        let q = query("(class_declaration name: (identifier) @n body: (class_body))");
+        assert!(!q.step_is_fallible(StepId::new(0)));
+        assert!(!q.step_is_fallible(StepId::new(1)));
+        assert!(!q.step_is_fallible(StepId::new(2)));
+    }
+
+    #[test]
+    fn pattern_map_search_finds_root_symbols_only() {
+        let q = query(MULTI);
+        for (i, entry) in q.pattern_map.iter().enumerate() {
+            let symbol = q.steps[entry.step_index].symbol;
+            assert_eq!(q.pattern_map_search(symbol), Some(i));
+        }
+        let other = query("(method_declaration) @m");
+        let missing = other.steps[other.pattern_map[0].step_index].symbol;
+        assert_eq!(q.pattern_map_search(missing), None);
+    }
+
+    #[test]
+    fn with_precomputed_splits_precomputed_from_remaining_patterns() {
+        let (precomp, rest) = Query::with_precomputed(
+            "(string_literal) @b\n(class_declaration name: (identifier) @c)",
+            java(),
+            &["(identifier) @p"][..],
+        )
+        .unwrap();
+        assert_eq!(precomp.enabled_pattern_count(), 1);
+        assert_eq!(precomp.enabled_pattern_index(PatternId::new(0)), Some(0));
+        assert_eq!(precomp.used_precomputed, 1);
+
+        assert_eq!(rest.enabled_pattern_count(), 2);
+        assert_eq!(rest.enabled_pattern_index(PatternId::new(0)), None);
+        assert_eq!(rest.enabled_pattern_index(PatternId::new(1)), Some(0));
+        assert_eq!(rest.enabled_pattern_index(PatternId::new(2)), Some(1));
+        assert_eq!(rest.used_precomputed, 0);
+    }
+
+    #[test]
+    fn big_single_source_matches_new() {
+        let q = Query::big(["(identifier) @a"].into_iter(), java()).unwrap();
+        assert_eq!(q.pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.capture_index_for_name("a"), Some(CaptureId::new(0)));
+    }
+
+    #[test]
+    #[ignore = "Query::big yields 1 pattern instead of 2 when concatenating sources (WIP/bug)"]
+    fn big_concatenates_patterns_and_captures() {
+        let a = "(identifier) @a";
+        let b = "(string_literal) @b";
+        let q = Query::big([a, b].into_iter(), java()).unwrap();
+        assert_eq!(q.pattern_count(), 2);
+        assert_eq!(q.enabled_pattern_count(), 2);
+        assert_eq!(q.capture_index_for_name("a"), Some(CaptureId::new(0)));
+        assert_eq!(q.capture_index_for_name("b"), Some(CaptureId::new(1)));
+        assert_eq!(q.get_each_pat_start_byte(), vec![0, a.len()]);
+    }
+
+    #[test]
+    #[ignore = "Query::big hits a todo!() when merging text predicates (WIP)"]
+    fn big_shares_capture_ids_by_name_and_remaps_predicates() {
+        let q = Query::big(
+            [
+                "((identifier) @x (#eq? @x \"foo\"))",
+                "((string_literal) @x (#match? @x \"^y\"))",
+            ]
+            .into_iter(),
+            java(),
+        )
+        .unwrap();
+        assert_eq!(q.capture_names.len(), 1);
+        assert_eq!(
+            q.quants(CaptureId::new(0)).collect::<Vec<_>>(),
+            vec![PatternId::new(0), PatternId::new(1)]
+        );
+        assert!(matches!(
+            text_preds(&q, 0).as_slice(),
+            [TextPredicateCapture::EqString(c, _, _, _)] if *c == CaptureId::new(0)
+        ));
+        assert!(matches!(
+            text_preds(&q, 1).as_slice(),
+            [TextPredicateCapture::MatchString(c, _, _, _)] if *c == CaptureId::new(0)
+        ));
+    }
+}

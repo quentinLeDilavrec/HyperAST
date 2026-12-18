@@ -540,6 +540,14 @@ impl Query {
         self.enabled_pattern_count as usize
     }
 
+    /// Number of enabled patterns whose root is a wildcard (e.g. `(_)`).
+    ///
+    /// Those patterns can start on any node, they are kept first in the pattern map.
+    /// It is always `<= enabled_pattern_count()`.
+    pub fn wildcard_root_pattern_count(&self) -> usize {
+        self.wildcard_root_pattern_count as usize
+    }
+
     pub fn enabled_pattern_index(&self, pid: PatternId) -> Option<u16> {
         let i = self.enabled_pattern_map[pid.to_usize()];
         (i != u16::MAX).then_some(i)
@@ -874,7 +882,7 @@ mod tests {
     #[test]
     fn with_one_pattern_enabled_keeps_only_that_pattern_0() {
         let q = query(MULTI).with_one_pattern_enabled(0).ok().unwrap();
-        // assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_count(), 1);
         assert_eq!(q.enabled_pattern_index(PatternId::new(0)), Some(0));
         assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
         assert_eq!(q.enabled_pattern_index(PatternId::new(2)), None);
@@ -884,7 +892,7 @@ mod tests {
     #[test]
     fn with_one_pattern_enabled_keeps_only_that_pattern_1() {
         let q = query(MULTI).with_one_pattern_enabled(1).ok().unwrap();
-        // assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_count(), 1);
         assert_eq!(q.enabled_pattern_index(PatternId::new(0)), None);
         assert_eq!(q.enabled_pattern_index(PatternId::new(1)), Some(0));
         assert_eq!(q.enabled_pattern_index(PatternId::new(2)), None);
@@ -894,11 +902,139 @@ mod tests {
     #[test]
     fn with_one_pattern_enabled_keeps_only_that_pattern_2() {
         let q = query(MULTI).with_one_pattern_enabled(2).ok().unwrap();
-        // assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.enabled_pattern_count(), 1);
         assert_eq!(q.enabled_pattern_index(PatternId::new(0)), None);
         assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
         assert_eq!(q.enabled_pattern_index(PatternId::new(2)), Some(0));
         assert_eq!(q.get_each_pat_start_byte(), vec![36]);
+    }
+
+    const WILD: &str = "(_) @w\n(identifier) @a\n(_) @v";
+
+    #[test]
+    fn wildcard_root_pattern_count_counts_wildcard_rooted_patterns() {
+        let q = query(WILD);
+        assert_eq!(q.pattern_count(), 3);
+        assert_eq!(q.enabled_pattern_count(), 3);
+        assert_eq!(q.wildcard_root_pattern_count(), 2);
+        assert_eq!(query(MULTI).wildcard_root_pattern_count(), 0);
+    }
+
+    #[test]
+    fn disable_pattern_updates_wildcard_root_pattern_count_with_enabled_count() {
+        // disabling a non-wildcard pattern leaves the wildcard count alone
+        let mut q = query(WILD);
+        q.disable_pattern(PatternId::new(1));
+        assert_eq!(q.enabled_pattern_count(), 2);
+        assert_eq!(q.wildcard_root_pattern_count(), 2);
+
+        // disabling wildcard patterns decrements both
+        q.disable_pattern(PatternId::new(0));
+        assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(q.wildcard_root_pattern_count(), 1);
+        q.disable_pattern(PatternId::new(2));
+        assert_eq!(q.enabled_pattern_count(), 0);
+        assert_eq!(q.wildcard_root_pattern_count(), 0);
+    }
+
+    #[test]
+    fn disable_pattern_twice_does_not_change_wildcard_root_pattern_count_again() {
+        let mut q = query(WILD);
+        q.disable_pattern(PatternId::new(0));
+        q.disable_pattern(PatternId::new(0));
+        assert_eq!(q.enabled_pattern_count(), 2);
+        assert_eq!(q.wildcard_root_pattern_count(), 1);
+    }
+
+    #[test]
+    fn wildcard_root_pattern_count_never_exceeds_enabled_pattern_count() {
+        let mut q = query(WILD);
+        for p in [1, 0, 2] {
+            q.disable_pattern(PatternId::new(p));
+            assert!(q.wildcard_root_pattern_count() <= q.enabled_pattern_count());
+        }
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_wildcard_root_pattern_count() {
+        // pattern_map keeps wildcard rooted patterns first, `i` indexes it
+        let q = query(WILD).with_one_pattern_enabled(0).ok().unwrap();
+        assert_eq!(q.wildcard_root_pattern_count(), 1);
+        let q = query(WILD).with_one_pattern_enabled(1).ok().unwrap();
+        assert_eq!(q.wildcard_root_pattern_count(), 1);
+        let q = query(WILD).with_one_pattern_enabled(2).ok().unwrap();
+        assert_eq!(q.wildcard_root_pattern_count(), 0);
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), Some(0));
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_keeps_counts_consistent() {
+        for i in 0..3 {
+            let q = query(WILD).with_one_pattern_enabled(i).ok().unwrap();
+            assert_eq!(q.enabled_pattern_count(), 1);
+            assert!(q.wildcard_root_pattern_count() <= q.enabled_pattern_count());
+            assert_eq!(q.pattern_count(), 3);
+        }
+    }
+
+    /// `with_one_pattern_enabled(i)` must be equivalent to disabling every other pattern.
+    #[test]
+    fn with_one_pattern_enabled_is_equivalent_to_disabling_all_others() {
+        for src in [MULTI, WILD] {
+            let n = query(src).pattern_count();
+            for i in 0..n as u16 {
+                let one = query(src).with_one_pattern_enabled(i).ok().unwrap();
+
+                // `i` indexes `pattern_map`, find which pattern it designates
+                let kept = query(src).pattern_map[i as usize].pattern_index;
+                let mut many = query(src);
+                for p in (0..n).map(PatternId::new).filter(|p| *p != kept) {
+                    many.disable_pattern(p);
+                }
+
+                let ctx = format!("{src:?} i={i} kept={kept:?}");
+                assert_eq!(
+                    one.enabled_pattern_count(),
+                    many.enabled_pattern_count(),
+                    "{ctx}"
+                );
+                assert_eq!(
+                    one.wildcard_root_pattern_count(),
+                    many.wildcard_root_pattern_count(),
+                    "{ctx}"
+                );
+                assert_eq!(one.pattern_count(), many.pattern_count(), "{ctx}");
+                assert_eq!(
+                    one.get_each_pat_start_byte(),
+                    many.get_each_pat_start_byte(),
+                    "{ctx}"
+                );
+                for p in (0..n).map(PatternId::new) {
+                    assert_eq!(
+                        one.enabled_pattern_index(p),
+                        many.enabled_pattern_index(p),
+                        "{ctx} p={p:?}"
+                    );
+                }
+                assert_eq!(one.pattern_map.len(), many.pattern_map.len(), "{ctx}");
+                for (a, b) in one.pattern_map.iter().zip(&many.pattern_map) {
+                    assert_eq!(a.pattern_index, b.pattern_index, "{ctx}");
+                    assert_eq!(a.step_index, b.step_index, "{ctx}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_out_of_range_is_an_error() {
+        assert!(query(MULTI).with_one_pattern_enabled(3).is_err());
+        assert!(query(MULTI).with_one_pattern_enabled(u16::MAX).is_err());
+        let mut q = query(MULTI);
+        q.disable_pattern(PatternId::new(0));
+        // only 2 patterns remain enabled
+        assert!(q.clone().with_one_pattern_enabled(2).is_err());
+        let q = q.with_one_pattern_enabled(1).ok().unwrap();
+        assert_eq!(q.enabled_pattern_count(), 1);
     }
 
     #[test]

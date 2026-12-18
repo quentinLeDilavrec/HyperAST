@@ -10,6 +10,82 @@ use crate::Symbol;
 use crate::indexed::StepId;
 use crate::utils::ArrayStr;
 
+impl Query {
+    pub fn with_precomputed(
+        query: &str,
+        language: tree_sitter::Language,
+        precomputeds: impl ArrayStr,
+    ) -> Result<(Self, Self), tree_sitter::QueryError> {
+        let source = &(format!(
+            "{}\n\n{}",
+            precomputeds
+                .iter()
+                .map(|x| format!("{}\n", x))
+                .collect::<String>(),
+            query
+        ));
+        log::trace!("parse query");
+        let query = Self::new(source, language)?;
+
+        log::trace!("prepare subqueries");
+        let mut precomputed_patterns = crate::subpatterns::PrecomputedPatterns::default();
+
+        for i in query
+            .enabled_pattern_map
+            .iter()
+            .copied()
+            .filter(|x| *x != u16::MAX)
+            .take(precomputeds.len())
+        {
+            let i = i as usize;
+            precomputed_patterns.add_precomputed_pattern(&query, PatternId::new(i));
+        }
+
+        precomputed_patterns.finish_preparation();
+
+        let max_sub_len = precomputed_patterns.max_sub_len;
+        let mut query = query;
+        query.precomputed_patterns = Some(precomputed_patterns);
+
+        let precomp_len = precomputeds.len();
+        if max_sub_len > 0 {
+            log::trace!("started searching for subqueries");
+            crate::subpatterns::find_precomputed_uses(&mut query, precomputeds);
+            log::trace!("finished searching for subqueries");
+        }
+        let mut precomp = query.clone();
+        for i in precomp
+            .enabled_pattern_map
+            .iter()
+            .copied()
+            .filter(|x| *x != u16::MAX)
+            .skip(precomp_len)
+            .collect::<Vec<_>>()
+        {
+            let i = i as usize;
+            precomp.disable_pattern(PatternId::new(i));
+        }
+        precomp.used_precomputed = (1 << precomp_len) - 1;
+        log::trace!("finished precomp building");
+
+        for i in query
+            .enabled_pattern_map
+            .iter()
+            .copied()
+            .filter(|x| *x != u16::MAX)
+            .take(precomp_len)
+            .collect::<Vec<_>>()
+        {
+            let i = i as usize;
+            query.disable_pattern(PatternId::new(i));
+        }
+
+        log::trace!("finished query building");
+
+        Ok((precomp, query))
+    }
+}
+
 #[derive(Default, Debug, Clone)]
 pub(crate) struct PrecomputedPatterns {
     map: Vec<(u64, PatternId)>,

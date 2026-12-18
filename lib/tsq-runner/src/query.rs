@@ -53,9 +53,6 @@ impl Query {
         let string_count = unsafe { ffi::ts_query_string_count(ptr.0) };
         let capture_count = unsafe { ffi::ts_query_capture_count(ptr.0) };
         let pattern_count = unsafe { ffi::ts_query_pattern_count(ptr.0) as usize };
-        // dbg!(string_count, capture_count, pattern_count, unsafe {
-        //     (*query).steps.len()
-        // });
         let mut capture_names = Vec::with_capacity(capture_count as usize);
         let mut capture_quantifiers_vec = Vec::with_capacity(pattern_count as usize);
         let mut text_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
@@ -353,7 +350,6 @@ impl Query {
         let property_settings = property_settings_vec.build();
 
         let step_offsets = unsafe { &(*query).step_offsets }.into();
-        // log::trace!("{}", ptr);
         let steps: indexed::Steps = unsafe { &(*query).steps }.into();
         let patterns: indexed::Patterns = unsafe { &(*query).patterns }.into();
         let pattern_map: Vec<PatternEntry> = unsafe { &(*query).pattern_map }.into();
@@ -378,7 +374,6 @@ impl Query {
                 }
             })
             .collect();
-        // dbg!(&patterns);
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = 0;
         for i in 0..patterns.len() {
@@ -738,10 +733,8 @@ impl Query {
     }
 
     pub(super) fn pattern_map_search(&self, needle: super::Symbol) -> Option<usize> {
-        // dbg!(query_step::symbol_name(self, needle.0));
         let mut base_index = self.wildcard_root_pattern_count.to();
         let mut size: usize = self.pattern_map.len() - base_index;
-        // dbg!(needle.to_usize(), base_index, size);
         if size == 0 {
             return None;
         }
@@ -768,7 +761,6 @@ impl Query {
         }
 
         if needle.to_usize() == symbol {
-            // dbg!(base_index);
             Some(base_index)
         } else {
             None

@@ -627,6 +627,7 @@ impl Query {
             self.enabled_pattern_map[pattern.pattern_index.to_usize()] = u16::MAX;
         }
         self.pattern_map = vec![pattern];
+        self.enabled_pattern_count = 1;
         Ok(self)
     }
 }

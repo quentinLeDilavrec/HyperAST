@@ -85,13 +85,13 @@ impl std::fmt::Display for StepId {
 }
 
 #[derive(Clone)]
-pub(crate) struct Steps(Vec<crate::query::QueryStep>);
+pub(crate) struct Steps(Vec<crate::step::QueryStep>);
 impl Steps {
     pub(crate) fn contains(&self, step_index: StepId) -> bool {
         let step_index = step_index.0 as usize;
         step_index < self.0.len()
     }
-    pub(crate) fn iter(&self) -> impl Iterator<Item = &crate::query::QueryStep> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &crate::step::QueryStep> {
         self.0.iter()
     }
 
@@ -111,7 +111,7 @@ impl Steps {
         }
     }
 
-    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut crate::query::QueryStep> {
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut crate::step::QueryStep> {
         self.0.iter_mut()
     }
 
@@ -131,24 +131,12 @@ impl From<&crate::utils::Array<super::ffi_extra::TSQueryStep>> for Steps {
 }
 
 impl std::ops::Index<StepId> for Steps {
-    type Output = crate::query::QueryStep;
+    type Output = crate::step::QueryStep;
 
     fn index(&self, index: StepId) -> &Self::Output {
         &self.0[index.0 as usize]
     }
 }
-
-// impl<T: Indexed> std::ops::IndexMut<T::I> for Array<T> {
-//     fn index_mut(&mut self, index: T::I) -> &mut Self::Output {
-//         &mut self.0[index.index_as_usize()]
-//     }
-// }
-
-// impl<U> FromIterator<U> for Array<U> {
-//     fn from_iter<T: IntoIterator<Item = U>>(iter: T) -> Self {
-//         Self(iter.into_iter().collect())
-//     }
-// }
 
 #[repr(transparent)]
 #[derive(PartialEq, Eq, Clone, Copy, PartialOrd, Debug, Hash)]
@@ -434,7 +422,7 @@ impl Display for PatternId {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Patterns(Vec<crate::query::QueryPattern>);
+pub(crate) struct Patterns(Vec<crate::pattern::QueryPattern>);
 impl Patterns {
     pub(crate) fn len(&self) -> usize {
         self.0.len()
@@ -448,7 +436,7 @@ impl Patterns {
     }
 }
 impl Index<PatternId> for Patterns {
-    type Output = crate::query::QueryPattern;
+    type Output = crate::pattern::QueryPattern;
 
     fn index(&self, index: PatternId) -> &Self::Output {
         &self.0[index.0.to_usize()]
@@ -480,7 +468,7 @@ impl NegatedFields {
     }
 
     pub(crate) fn extend(&self, negated_fields: NegatedFields) -> Vec<u16> {
-        let mut map = vec![];
+        let map = vec![];
         for n in negated_fields.0 {
             if n == 0 {
                 continue;
@@ -530,6 +518,6 @@ impl Symbol {
     }
 
     pub(crate) fn symbol_name(self, query: &crate::Query) -> Option<&str> {
-        crate::query::symbol_name(query, self.0)
+        crate::display::symbol_name(query, self.0)
     }
 }

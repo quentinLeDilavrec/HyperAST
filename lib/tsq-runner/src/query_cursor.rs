@@ -2,12 +2,12 @@ use super::Capture;
 use super::Node;
 use super::QueryExecState;
 use super::indexed::CaptureListId;
-use super::query::PatternEntry;
+use super::pattern::PatternEntry;
 use super::{QueryCursor, QueryMatch, Status, TreeCursorStep};
 use crate::Depth;
 use crate::indexed::StepId;
 use crate::indexed::{CaptureId, PatternId};
-use crate::query::QueryStep;
+use crate::step::QueryStep;
 
 #[derive(Clone)]
 pub struct State {
@@ -58,6 +58,7 @@ impl State {
     pub(crate) const fn consumed_capture_count(&self) -> u16 {
         (self.bitfield & 4095) as u16 // ie 12 ones
     }
+    #[allow(unused)] // TODO
     pub(crate) fn inc_consumed_capture_count(&mut self) {
         // VALIDITY: consumed_capture_count is on the least significant digit.
         self.bitfield += 1
@@ -496,7 +497,7 @@ where
                     match pred {
                         crate::predicate::ImmediateTextPredicate::EqString {
                             str,
-                            is_named,
+                            is_named: _,
                             is_positive,
                         } => {
                             assert!(is_positive);
@@ -886,7 +887,7 @@ where
     fn wont_match(
         pattern: &PatternEntry,
         cursor: &Cursor,
-        pat: &crate::query::QueryPattern,
+        _pat: &crate::pattern::QueryPattern,
     ) -> bool {
         let Some(needed) = pattern.precomputed() else {
             return false;
@@ -1040,6 +1041,7 @@ impl<Node: crate::Node> QueryExecState<Node> {
         (left_contains_right, right_contains_left)
     }
 
+    #[allow(unused)]
     fn first_in_progress_capture(
         &self,
         root_pattern_guaranteed: &mut bool,
@@ -1138,7 +1140,7 @@ impl<Node: crate::Node> QueryExecState<Node> {
         Some(state.capture_list_id)
     }
 
-    fn capture(&mut self, state_id: usize, step: &QueryStep, mut node: impl Fn() -> Node) {
+    fn capture(&mut self, state_id: usize, step: &QueryStep, node: impl Fn() -> Node) {
         let state = &mut self.states[state_id];
         if state.dead() {
             return;

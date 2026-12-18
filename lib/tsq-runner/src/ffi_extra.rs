@@ -298,7 +298,7 @@ mod tests {
 
     fn raw(source: &str) -> (tree_sitter::Language, *mut ffi::TSQuery) {
         let language: tree_sitter::Language = tree_sitter_java::language();
-        let q = crate::Query::init_tsquery(source, language.clone()).unwrap();
+        let q = crate::helpers::init_tsquery(source, language.clone()).unwrap();
         (language, q)
     }
 
@@ -442,7 +442,7 @@ mod tests {
     fn step_flags_positions() {
         let java: tree_sitter::Language = tree_sitter_java::language();
         let steps_of = |src: &str| {
-            let q = crate::Query::init_tsquery(src, java.clone()).unwrap();
+            let q = crate::helpers::init_tsquery(src, java.clone()).unwrap();
             let steps = mirror(q).steps.iter().cloned().collect::<Vec<_>>();
             unsafe { ffi::ts_query_delete(q) };
             steps
@@ -527,7 +527,7 @@ mod tests {
             && !s.alternative_is_skip()));
 
         // negated fields
-        let q = crate::Query::init_tsquery("(class_declaration !name)", java.clone()).unwrap();
+        let q = crate::helpers::init_tsquery("(class_declaration !name)", java.clone()).unwrap();
         let m = mirror(q);
         assert!(m.steps.iter().any(|s| s.negated_field_list_id != 0));
         assert!(m.negated_fields.iter().any(|f| *f == name_field));

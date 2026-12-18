@@ -1,4 +1,3 @@
-#![allow(unused)]
 pub mod predicate;
 
 // static const TSQueryError PARENT_DONE = -1;
@@ -10,9 +9,17 @@ const MAX_STEP_CAPTURE_COUNT: usize = 3;
 // #define MAX_NEGATED_FIELD_COUNT 8
 // #define MAX_STATE_PREDECESSOR_COUNT 256
 
+type SmallDepth = u16;
+
+mod display;
+mod helpers;
+mod immediate_preds;
 mod indexed;
+mod pattern;
 mod query;
 mod query_cursor;
+mod step;
+mod subpatterns;
 pub mod utils;
 
 mod ffi;
@@ -51,11 +58,11 @@ pub struct Query {
     // predicate_values: SymbolTable,
     // capture_quantifiers: utils::Array<CaptureQuantifiers>,
     steps: indexed::Steps,
-    pattern_map: Vec<query::PatternEntry>,
-    pattern_map2: Vec<query::PatternEntry>, // Note: unused for now, planed to use it for preprocessed queries but not sur in the end
+    pattern_map: Vec<pattern::PatternEntry>,
+    pattern_map2: Vec<pattern::PatternEntry>, // Note: unused for now, planed to use it for preprocessed queries but not sur in the end
     // predicate_steps: utils::Array<ffi::TSQueryPredicateStep>,
     patterns: indexed::Patterns,
-    step_offsets: Vec<query::StepOffset>,
+    step_offsets: Vec<step::StepOffset>,
     negated_fields: indexed::NegatedFields,
     // string_buffer: utils::Array<char>,
     // repeat_symbols_with_rootless_patterns: utils::Array<ffi::TSSymbol>,
@@ -69,7 +76,7 @@ pub struct Query {
     property_settings: predicate::PropertySettings,
     pub general_predicates: predicate::GeneralPredicates,
     immediate_predicates: Vec<predicate::ImmediateTextPredicate>,
-    precomputed_patterns: Option<query::PrecomputedPatterns>,
+    precomputed_patterns: Option<subpatterns::PrecomputedPatterns>,
     pub used_precomputed: Precomps,
     pub enabled_pattern_map: Vec<u16>,
     enabled_pattern_count: u16,
@@ -203,6 +210,7 @@ pub struct QueryMatch<Node> {
     pub pattern_index: PatternId,
     pub captures: indexed::Captures<Node>,
     // id of state
+    #[allow(dead_code)] // TODO
     id: indexed::StateId,
 }
 
@@ -507,11 +515,11 @@ pub fn language_marker(language: &tree_sitter::Language) -> u64 {
         let mut h = BuildHasherDefault::<DefaultHasher>::default().build_hasher();
         h.write_usize(language.abi_version());
         h.write_usize(language.node_kind_count());
-        for i in (0..language.node_kind_count()) {
+        for i in 0..language.node_kind_count() {
             h.write(language.node_kind_for_id(i as u16).unwrap().as_bytes())
         }
         h.write_usize(language.field_count());
-        for i in (0..language.field_count()) {
+        for i in 0..language.field_count() {
             h.write(language.field_name_for_id(i as u16).unwrap().as_bytes())
         }
         h.finish()

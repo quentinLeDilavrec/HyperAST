@@ -30,6 +30,7 @@ impl<T> Array<T> {
         unsafe { std::slice::from_raw_parts(self.contents, self.size as usize) }
     }
 
+    #[allow(unused)] // TODO
     pub(crate) fn search_sorted_by<C: Ord, F: Fn(&T) -> C>(
         &self,
         f: F,
@@ -76,6 +77,7 @@ pub(super) struct Slice {
     pub(super) length: u32,
 }
 
+#[allow(dead_code)] // TODO
 impl SymbolTable {
     pub(super) fn len(&self) -> usize {
         self.slices.len()
@@ -223,11 +225,6 @@ where
 
     fn len(&self) -> usize {
         <std::slice::Iter<'_, _> as ExactSizeIterator>::len(self)
-    }
-}
-mod aa {
-    fn f() {
-        [0].iter();
     }
 }
 

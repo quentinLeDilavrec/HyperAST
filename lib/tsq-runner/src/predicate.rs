@@ -31,6 +31,7 @@ impl<P> PerPatternBuilder<P> {
         PerPattern(self.acc.into())
     }
 
+    #[allow(unused)] // TODO
     pub(crate) fn curr_len(&self) -> usize {
         self.curr.as_ref().unwrap().len()
     }
@@ -131,6 +132,7 @@ pub(crate) enum ImmediateTextPredicate<T = Box<str>> {
     MatchStringUnamed {
         re: regex::bytes::Regex,
     },
+    #[allow(dead_code)] // TODO
     AnyString(Box<[T]>),
 }
 

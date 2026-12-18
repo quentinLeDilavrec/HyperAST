@@ -20,189 +20,6 @@ use crate::utils::ArrayStr;
 use crate::utils::SafeUpcast;
 
 impl Query {
-    pub(super) fn field_name(&self, field_id: ffi::TSFieldId) -> &str {
-        let ptr = unsafe { ffi::ts_language_field_name_for_id(self.language, field_id) };
-        if !ptr.is_null() {
-            unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().unwrap()
-        } else {
-            ""
-        }
-    }
-
-    /// Port of `ts_query__step_is_fallible` (query.c)
-    pub(super) fn step_is_fallible(&self, step_index: StepId) -> bool {
-        let step = &self.steps[step_index];
-        // pass through steps only exist to branch, they never match a node.
-        let mut next_step_index = step_index;
-        let next_step = loop {
-            next_step_index = next_step_index.next_step_index();
-            assert!(self.steps.contains(next_step_index));
-            let next_step = &self.steps[next_step_index];
-            if !next_step.is_pass_through() {
-                break next_step;
-            }
-        };
-        next_step.depth != PATTERN_DONE_MARKER
-            && (next_step.depth > step.depth
-                || (next_step.depth == step.depth && next_step.is_immediate()))
-            && (!next_step.parent_pattern_guaranteed() || step.is_wildcard())
-    }
-
-    pub(super) fn pattern_map_search(&self, needle: super::Symbol) -> Option<usize> {
-        // dbg!(query_step::symbol_name(self, needle.0));
-        let mut base_index = self.wildcard_root_pattern_count.to();
-        let mut size: usize = self.pattern_map.len() - base_index;
-        // dbg!(needle.to_usize(), base_index, size);
-        if size == 0 {
-            return None;
-        }
-        while size > 1 {
-            let half_size = size / 2;
-            let mid_index = base_index + half_size;
-            let pattern_entry: &PatternEntry = &self.pattern_map[mid_index];
-            let mid_symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
-            if needle.to_usize() > mid_symbol {
-                base_index = mid_index
-            };
-            size -= half_size;
-        }
-
-        let pattern_entry: &PatternEntry = &self.pattern_map[base_index];
-        let mut symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
-
-        if needle.to_usize() > symbol {
-            base_index += 1;
-            if base_index < self.pattern_map.len() {
-                let pattern_entry: &PatternEntry = &self.pattern_map[base_index];
-                symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
-            }
-        }
-
-        if needle.to_usize() == symbol {
-            // dbg!(base_index);
-            Some(base_index)
-        } else {
-            None
-        }
-    }
-
-    pub(crate) fn text_predicates_for_pattern_id(
-        &self,
-        pattern_index: indexed::PatternId,
-    ) -> impl Iterator<Item = &TextPredicateCapture> {
-        self.text_predicates.preds_for_patern_id(pattern_index)
-    }
-}
-
-impl Query {
-    pub fn big(
-        mut source: impl Iterator<Item = impl AsRef<str>>,
-        language: Language,
-    ) -> Result<Self, QueryError> {
-        let s = source.next();
-        let s = match &s {
-            Some(s) => s.as_ref(),
-            None => "",
-        };
-        let mut byte_offset = s.len();
-        let mut query = Self::new(s, language.clone())?;
-        for source in source {
-            let source = source.as_ref();
-            let step_offset = query.steps.count();
-            let mut q = Self::new(source, language.clone())?;
-            let mut capture_map = vec![];
-            for c in q.capture_names {
-                if let Some(i) = query.capture_names.iter().position(|x| x == c) {
-                    capture_map.push(CaptureId::new(num::cast(i).unwrap()));
-                } else {
-                    capture_map.push(CaptureId::new(
-                        num::cast(query.capture_names.len()).unwrap(),
-                    ));
-                    query.capture_names.push(c);
-                }
-            }
-            let neg_map = query.negated_fields.extend(q.negated_fields);
-            for s in q.steps.iter_mut() {
-                s.remap_captures(&capture_map);
-            }
-            for s in q.steps.iter_mut() {
-                s.remap_negative_fields(&neg_map);
-            }
-            let imm_pred_offset = query.immediate_predicates.len();
-            query.immediate_predicates.extend(q.immediate_predicates);
-            // TODO dedup imm preds
-
-            for s in q.steps.iter_mut() {
-                s.remap_imm_pred(imm_pred_offset);
-            }
-            query.steps.extend(q.steps);
-            for quant in q.capture_quantifiers_vec {
-                let mut q = vec![CaptureQuantifier::Zero; query.capture_names.len()];
-                for (i, quant) in quant.into_iter().enumerate() {
-                    q[capture_map[i].0 as usize] = quant;
-                }
-                query.capture_quantifiers_vec.push(q);
-            }
-            query
-                .patterns
-                .extend(q.patterns, step_offset, num::cast(byte_offset).unwrap());
-
-            {
-                let pat_offset = query.pattern_count() - 1;
-                for (i, mut p) in q.pattern_map.into_iter().enumerate() {
-                    if p.precomputed != 0 {
-                        todo!()
-                    }
-                    p.pattern_index =
-                        PatternId::new(p.pattern_index.to_usize() + pat_offset.to_usize());
-                    p.step_index += step_offset;
-                    if i < q.wildcard_root_pattern_count as usize {
-                        query
-                            .pattern_map
-                            .insert(i + query.wildcard_root_pattern_count as usize, p);
-                    } else {
-                        query.pattern_map.push(p);
-                    }
-                }
-            }
-
-            for mut o in q.step_offsets {
-                o.byte_offset += byte_offset.to_u32().unwrap();
-                o.step_index.add_assign(step_offset);
-                query.step_offsets.push(o);
-            }
-
-            query.wildcard_root_pattern_count += q.wildcard_root_pattern_count;
-
-            for p in q.text_predicates.iter_mut() {
-                for p in p {
-                    p.remap(&capture_map);
-                }
-            }
-            query.text_predicates.extend(q.text_predicates);
-            q.property_predicates.check_empty();
-            query.property_predicates.extend(q.property_predicates);
-            q.general_predicates.check_empty();
-            query.general_predicates.extend(q.general_predicates);
-            q.property_settings.check_empty();
-            query.property_settings.extend(q.property_settings);
-
-            byte_offset = source.len();
-        }
-
-        if !query.pattern_map2.is_empty() {
-            todo!()
-        }
-        if query.precomputed_patterns.is_some() {
-            todo!()
-        }
-
-        if query.used_precomputed != 0 {
-            todo!()
-        }
-        Ok(query)
-    }
-
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
         let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
         // SAFETY: see the layout checks in `ffi_extra`
@@ -662,31 +479,116 @@ impl Query {
         Ok((precomp, query))
     }
 
-    pub fn disable_pattern(&mut self, pattern_index: PatternId) {
-        for (i, pattern) in self.pattern_map.iter().enumerate() {
-            if pattern.pattern_index == pattern_index
-                && i < self.wildcard_root_pattern_count as usize
-            {
-                self.wildcard_root_pattern_count -= 1;
-                break;
-            }
-        }
-        if self.enabled_pattern_map[pattern_index.to_usize()] != u16::MAX {
-            self.enabled_pattern_count -= 1;
-            self.enabled_pattern_map[pattern_index.to_usize()] = u16::MAX;
-            for m in &mut self.enabled_pattern_map[pattern_index.to_usize()..] {
-                if *m != u16::MAX {
-                    *m -= 1;
+    pub fn big(
+        mut source: impl Iterator<Item = impl AsRef<str>>,
+        language: Language,
+    ) -> Result<Self, QueryError> {
+        let s = source.next();
+        let s = match &s {
+            Some(s) => s.as_ref(),
+            None => "",
+        };
+        let mut byte_offset = s.len();
+        let mut query = Self::new(s, language.clone())?;
+        for source in source {
+            let source = source.as_ref();
+            let step_offset = query.steps.count();
+            let mut q = Self::new(source, language.clone())?;
+            let mut capture_map = vec![];
+            for c in q.capture_names {
+                if let Some(i) = query.capture_names.iter().position(|x| x == c) {
+                    capture_map.push(CaptureId::new(num::cast(i).unwrap()));
+                } else {
+                    capture_map.push(CaptureId::new(
+                        num::cast(query.capture_names.len()).unwrap(),
+                    ));
+                    query.capture_names.push(c);
                 }
             }
-        }
-        // Remove the given pattern from the pattern map. Its steps will still
-        // be in the `steps` array, but they will never be read.
-        self.pattern_map
-            .retain(|pattern| pattern.pattern_index != pattern_index)
-        // TODO check if the quantifier vec should also be updated
-    }
+            let neg_map = query.negated_fields.extend(q.negated_fields);
+            for s in q.steps.iter_mut() {
+                s.remap_captures(&capture_map);
+            }
+            for s in q.steps.iter_mut() {
+                s.remap_negative_fields(&neg_map);
+            }
+            let imm_pred_offset = query.immediate_predicates.len();
+            query.immediate_predicates.extend(q.immediate_predicates);
+            // TODO dedup imm preds
 
+            for s in q.steps.iter_mut() {
+                s.remap_imm_pred(imm_pred_offset);
+            }
+            query.steps.extend(q.steps);
+            for quant in q.capture_quantifiers_vec {
+                let mut q = vec![CaptureQuantifier::Zero; query.capture_names.len()];
+                for (i, quant) in quant.into_iter().enumerate() {
+                    q[capture_map[i].0 as usize] = quant;
+                }
+                query.capture_quantifiers_vec.push(q);
+            }
+            query
+                .patterns
+                .extend(q.patterns, step_offset, num::cast(byte_offset).unwrap());
+
+            {
+                let pat_offset = query.pattern_count() - 1;
+                for (i, mut p) in q.pattern_map.into_iter().enumerate() {
+                    if p.precomputed != 0 {
+                        todo!()
+                    }
+                    p.pattern_index =
+                        PatternId::new(p.pattern_index.to_usize() + pat_offset.to_usize());
+                    p.step_index += step_offset;
+                    if i < q.wildcard_root_pattern_count as usize {
+                        query
+                            .pattern_map
+                            .insert(i + query.wildcard_root_pattern_count as usize, p);
+                    } else {
+                        query.pattern_map.push(p);
+                    }
+                }
+            }
+
+            for mut o in q.step_offsets {
+                o.byte_offset += byte_offset.to_u32().unwrap();
+                o.step_index.add_assign(step_offset);
+                query.step_offsets.push(o);
+            }
+
+            query.wildcard_root_pattern_count += q.wildcard_root_pattern_count;
+
+            for p in q.text_predicates.iter_mut() {
+                for p in p {
+                    p.remap(&capture_map);
+                }
+            }
+            query.text_predicates.extend(q.text_predicates);
+            q.property_predicates.check_empty();
+            query.property_predicates.extend(q.property_predicates);
+            q.general_predicates.check_empty();
+            query.general_predicates.extend(q.general_predicates);
+            q.property_settings.check_empty();
+            query.property_settings.extend(q.property_settings);
+
+            byte_offset = source.len();
+        }
+
+        if !query.pattern_map2.is_empty() {
+            todo!()
+        }
+        if query.precomputed_patterns.is_some() {
+            todo!()
+        }
+
+        if query.used_precomputed != 0 {
+            todo!()
+        }
+        Ok(query)
+    }
+}
+
+impl Query {
     pub fn quant(&self, pid: PatternId, cid: CaptureId) -> CaptureQuantifier {
         self.capture_quantifiers_vec[pid.to_usize()][cid.to_usize()]
     }
@@ -713,10 +615,63 @@ impl Query {
     }
 
     pub fn enabled_pattern_index(&self, pid: PatternId) -> Option<u16> {
-        // log::error!("{:?}", self.enabled_pattern_map);
-        // log::error!("{}", pid.to_usize());
         let i = self.enabled_pattern_map[pid.to_usize()];
         (i != u16::MAX).then_some(i)
+    }
+
+    pub fn get_each_pat_start_byte(&self) -> Vec<usize> {
+        let mut r = vec![];
+        for (i, j) in self.enabled_pattern_map.iter().enumerate() {
+            if *j != u16::MAX {
+                r.push(self.patterns[PatternId::new(i)].start_byte as usize);
+            }
+        }
+        r
+    }
+
+    pub fn capture_index_for_name(&self, name: &str) -> Option<CaptureId> {
+        self.capture_names
+            .iter()
+            .position(|x| x == name)
+            .map(|i| CaptureId::new(i as u32))
+    }
+
+    pub fn capture_quantifiers(
+        &self,
+        index: usize,
+    ) -> impl std::ops::Index<usize, Output = CaptureQuantifier> {
+        self.capture_quantifiers_vec[index].clone()
+    }
+
+    pub fn capture_name(&self, i: CaptureId) -> &'static str {
+        self.capture_names[i.to_usize()]
+    }
+}
+
+impl Query {
+    pub fn disable_pattern(&mut self, pattern_index: PatternId) {
+        for (i, pattern) in self.pattern_map.iter().enumerate() {
+            if pattern.pattern_index == pattern_index
+                && i < self.wildcard_root_pattern_count as usize
+            {
+                self.wildcard_root_pattern_count -= 1;
+                break;
+            }
+        }
+        if self.enabled_pattern_map[pattern_index.to_usize()] != u16::MAX {
+            self.enabled_pattern_count -= 1;
+            self.enabled_pattern_map[pattern_index.to_usize()] = u16::MAX;
+            for m in &mut self.enabled_pattern_map[pattern_index.to_usize()..] {
+                if *m != u16::MAX {
+                    *m -= 1;
+                }
+            }
+        }
+        // Remove the given pattern from the pattern map. Its steps will still
+        // be in the `steps` array, but they will never be read.
+        self.pattern_map
+            .retain(|pattern| pattern.pattern_index != pattern_index)
+        // TODO check if the quantifier vec should also be updated
     }
 
     #[allow(clippy::result_large_err)]
@@ -740,31 +695,79 @@ impl Query {
         self.pattern_map = vec![pattern];
         Ok(self)
     }
+}
 
-    pub fn get_each_pat_start_byte(&self) -> Vec<usize> {
-        let mut r = vec![];
-        for (i, j) in self.enabled_pattern_map.iter().enumerate() {
-            if *j != u16::MAX {
-                r.push(self.patterns[PatternId::new(i)].start_byte as usize);
+impl Query {
+    pub(super) fn field_name(&self, field_id: ffi::TSFieldId) -> &str {
+        let ptr = unsafe { ffi::ts_language_field_name_for_id(self.language, field_id) };
+        if !ptr.is_null() {
+            unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().unwrap()
+        } else {
+            ""
+        }
+    }
+
+    /// Port of `ts_query__step_is_fallible` (query.c)
+    pub(super) fn step_is_fallible(&self, step_index: StepId) -> bool {
+        let step = &self.steps[step_index];
+        // pass through steps only exist to branch, they never match a node.
+        let mut next_step_index = step_index;
+        let next_step = loop {
+            next_step_index = next_step_index.next_step_index();
+            assert!(self.steps.contains(next_step_index));
+            let next_step = &self.steps[next_step_index];
+            if !next_step.is_pass_through() {
+                break next_step;
+            }
+        };
+        next_step.depth != PATTERN_DONE_MARKER
+            && (next_step.depth > step.depth
+                || (next_step.depth == step.depth && next_step.is_immediate()))
+            && (!next_step.parent_pattern_guaranteed() || step.is_wildcard())
+    }
+
+    pub(super) fn pattern_map_search(&self, needle: super::Symbol) -> Option<usize> {
+        // dbg!(query_step::symbol_name(self, needle.0));
+        let mut base_index = self.wildcard_root_pattern_count.to();
+        let mut size: usize = self.pattern_map.len() - base_index;
+        // dbg!(needle.to_usize(), base_index, size);
+        if size == 0 {
+            return None;
+        }
+        while size > 1 {
+            let half_size = size / 2;
+            let mid_index = base_index + half_size;
+            let pattern_entry: &PatternEntry = &self.pattern_map[mid_index];
+            let mid_symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
+            if needle.to_usize() > mid_symbol {
+                base_index = mid_index
+            };
+            size -= half_size;
+        }
+
+        let pattern_entry: &PatternEntry = &self.pattern_map[base_index];
+        let mut symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
+
+        if needle.to_usize() > symbol {
+            base_index += 1;
+            if base_index < self.pattern_map.len() {
+                let pattern_entry: &PatternEntry = &self.pattern_map[base_index];
+                symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
             }
         }
-        r
-    }
-    pub fn capture_index_for_name(&self, name: &str) -> Option<CaptureId> {
-        self.capture_names
-            .iter()
-            .position(|x| x == name)
-            .map(|i| CaptureId::new(i as u32))
+
+        if needle.to_usize() == symbol {
+            // dbg!(base_index);
+            Some(base_index)
+        } else {
+            None
+        }
     }
 
-    pub fn capture_quantifiers(
+    pub(crate) fn text_predicates_for_pattern_id(
         &self,
-        index: usize,
-    ) -> impl std::ops::Index<usize, Output = CaptureQuantifier> {
-        self.capture_quantifiers_vec[index].clone()
-    }
-
-    pub fn capture_name(&self, i: CaptureId) -> &'static str {
-        self.capture_names[i.to_usize()]
+        pattern_index: indexed::PatternId,
+    ) -> impl Iterator<Item = &TextPredicateCapture> {
+        self.text_predicates.preds_for_patern_id(pattern_index)
     }
 }

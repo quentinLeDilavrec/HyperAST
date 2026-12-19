@@ -726,6 +726,8 @@ impl Query {
     /// Disables every pattern but one, equivalent to calling [`Query::disable_pattern`]
     /// on all the others.
     ///
+    /// You can call [`Query::enabled_pattern_index`] to get the index of a pattern in the enabled pattern map.
+    ///
     /// # Surprising index
     ///
     /// `i` is **not** a [`PatternId`] (the order of the patterns in the query source).

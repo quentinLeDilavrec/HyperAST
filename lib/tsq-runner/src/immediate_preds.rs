@@ -538,40 +538,38 @@ mod tests {
         assert_eq!(q.immediate_predicates.len(), 2);
     }
 
-    #[test_log::test]
-    #[ignore]
-    fn test_immediate_preds() {
-        // TODO make a bigger query with many steps
-        // TODO each pattern should be identical excl. `alternative_index`
-        let q = |s: &str| format!("(identifier) (#EQ? \"{}\")\n", s);
-        let ts_query =
-            tree_sitter::Query::new(&tree_sitter_java::language(), &q("a").repeat(100)).unwrap();
-        assert_eq!(ts_query.pattern_count(), 200);
-        let query = Query::new(&q("a").repeat(100), tree_sitter_java::language()).unwrap();
-        println!("{}", query);
-        dbg!(&query.pattern_map[0]);
-        dbg!(&query.pattern_map[1]);
-        assert_eq!(query.pattern_map.len(), 200);
-        assert_eq!(query.patterns.len(), 200);
-        assert_eq!(query.pattern_count(), 200);
-        assert_eq!(query.enabled_pattern_count(), 100);
-        dbg!(query.pattern_map[0].pattern_index);
+    #[test]
+    fn many_identical_patterns_with_a_predicate() {
+        const N: usize = 100;
+        let src = "(identifier) (#EQ? \"a\")\n".repeat(N);
+        let ts_query = tree_sitter::Query::new(&tree_sitter_java::language(), &src).unwrap();
+        assert_eq!(ts_query.pattern_count(), 2 * N);
+        let query = query(&src);
+        // every predicate is a pattern of its own, but only the others are enabled
+        assert_eq!(query.patterns.len(), 2 * N);
+        assert_eq!(query.pattern_count(), 2 * N);
+        assert_eq!(query.pattern_map.len(), N);
+        assert_eq!(query.enabled_pattern_count(), N);
+        assert_eq!(
+            pattern_ids(&query),
+            (0..N).map(|i| 2 * i).collect::<Vec<_>>()
+        );
         assert_eq!(
             query.enabled_pattern_index(query.pattern_map[0].pattern_index),
             Some(0)
         );
-        for s in query.steps.iter() {
-            if s.done() {
-                continue;
-            }
-            if s.symbol == Symbol::END {
-                continue;
-            }
-            dbg!(s);
-            if s.symbol.symbol_name(&query) == Some("identifier") {
-                // in combination to adding imm pred to every identifier in the textual query format
-                assert!(s.has_immediate_pred());
-            }
+        for (i, e) in query.enabled_pattern_map.iter().enumerate() {
+            let expected = if i % 2 == 0 { (i / 2) as u16 } else { DISABLED };
+            assert_eq!(*e, expected, "pattern {i}");
         }
+        // all the predicates are equal, hence shared
+        assert_eq!(query.immediate_predicates.len(), 1);
+        // in combination to adding imm pred to every identifier in the textual query format
+        let identifiers = (query.steps.iter())
+            .filter(|s| !s.done() && s.symbol.symbol_name(&query) == Some("identifier"))
+            .collect::<Vec<_>>();
+        assert_eq!(identifiers.len(), N);
+        assert!(identifiers.iter().all(|s| s.has_immediate_pred()));
+        assert_eq!(steps_with_immediate_pred(&query), N);
     }
 }

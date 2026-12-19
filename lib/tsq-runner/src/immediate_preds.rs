@@ -1,6 +1,8 @@
 use super::indexed::StepId;
 use crate::QueryError;
 use crate::QueryErrorKind;
+use crate::ffi_extra::QueryPattern;
+use crate::ffi_extra::TSStepOffset;
 use crate::predicate_error;
 
 #[allow(clippy::too_many_arguments)]
@@ -8,13 +10,14 @@ pub(crate) fn compute_immediate_preds(
     i: usize,
     max_pattern_byte: usize,
     source: &str,
-    query: *mut crate::ffi_extra::TSQuery,
+    patterns: &[QueryPattern],
+    step_offsets: &[TSStepOffset],
     immediate_matches_calls: Vec<(&str, String)>,
     row: usize,
     immediate_predicates: &mut Vec<crate::predicate::ImmediateTextPredicate>,
     immediate_pred_steps: &mut Vec<(StepId, usize)>,
 ) -> Result<(), QueryError> {
-    let start_byte = unsafe { &(*query).patterns }[i].start_byte as usize;
+    let start_byte = patterns[i].start_byte as usize;
     let comment_line_removed = &comment_lines_removed(source);
     let re = regex::Regex::new("[(]#(EQ|NOT-EQ|MATCH|ANY)[?]").unwrap();
     let haystack = &comment_line_removed[start_byte..max_pattern_byte];
@@ -23,8 +26,8 @@ pub(crate) fn compute_immediate_preds(
     assert_eq!(immediate_matches_calls.len(), glob_caps_count); // Not compatible with comments
     let step_id = {
         let mut i = i;
-        let mut step_id = unsafe { &(*query).patterns }[i].steps.offset;
-        while unsafe { &(*query).patterns }[i].steps.length == 1 {
+        let mut step_id = patterns[i].steps.offset;
+        while patterns[i].steps.length == 1 {
             if step_id == 0 {
                 return Err(QueryError {
                     row: 0,
@@ -41,12 +44,12 @@ pub(crate) fn compute_immediate_preds(
         step_id
     };
     let limit_step_id = {
-        let slice = &unsafe { &(*query).patterns }[i].steps;
+        let slice = &patterns[i].steps;
         let mut limit_step_id = slice.offset + slice.length;
         let mut i = i + 1;
-        while i < unsafe { (*query).patterns.len() } {
-            let length = unsafe { &(*query).patterns }[i].steps.length;
-            assert_eq!(limit_step_id, unsafe { &(*query).patterns }[i].steps.offset);
+        while i < patterns.len() {
+            let length = patterns[i].steps.length;
+            assert_eq!(limit_step_id, patterns[i].steps.offset);
             limit_step_id += length;
             if length > 1 {
                 break;
@@ -55,14 +58,9 @@ pub(crate) fn compute_immediate_preds(
         }
         limit_step_id as usize
     };
-    let step_offsets = &unsafe { &(*query).step_offsets }[..];
     let mut stp_id = 0;
-    loop {
-        if (step_offsets[stp_id].step_index as u32) < step_id {
-            stp_id += 1;
-        } else {
-            break;
-        }
+    while stp_id < step_offsets.len() && (step_offsets[stp_id].step_index as u32) < step_id {
+        stp_id += 1;
     }
     assert_eq!(glob_caps_count, immediate_matches_calls.len(), "{}", i);
     let re = regex::Regex::new("^[(]#(EQ|NOT-EQ|MATCH|ANY)[?]").unwrap();
@@ -141,7 +139,126 @@ fn comment_lines_removed(src: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Query, Symbol};
+    use crate::predicate::ImmediateTextPredicate as P;
+    use crate::{Query, QueryErrorKind, Symbol};
+
+    use super::comment_lines_removed;
+
+    fn query(src: &str) -> Query {
+        Query::new(src, tree_sitter_java::language()).unwrap()
+    }
+
+    fn query_err(src: &str) -> crate::QueryError {
+        Query::new(src, tree_sitter_java::language()).err().unwrap()
+    }
+
+    /// Number of non-final steps carrying an immediate predicate.
+    fn steps_with_immediate_pred(q: &Query) -> usize {
+        q.steps.iter().filter(|s| s.has_immediate_pred()).count()
+    }
+
+    #[test]
+    fn comment_lines_are_blanked_with_same_length() {
+        let src = "; (#EQ? \"a\")\r\n(identifier)\n; last";
+        let r = comment_lines_removed(src);
+        assert_eq!(r.len(), src.len());
+        assert_eq!(
+            r,
+            format!("{}\r\n(identifier)\n{}", " ".repeat(12), " ".repeat(6))
+        );
+    }
+
+    #[test]
+    fn query_without_immediate_preds_has_none() {
+        let q = query("(identifier) @a (string_literal) @b");
+        assert!(q.immediate_predicates.is_empty());
+        assert_eq!(steps_with_immediate_pred(&q), 0);
+    }
+
+    #[test]
+    fn eq_applies_to_preceding_step() {
+        let q = query("(identifier) (#EQ? \"a\")\n");
+        assert_eq!(q.immediate_predicates.len(), 1);
+        assert!(matches!(
+            &q.immediate_predicates[0],
+            P::EqString { str, is_positive: true } if &**str == "a"
+        ));
+        assert_eq!(steps_with_immediate_pred(&q), 1);
+        let s = q.steps.iter().find(|s| s.has_immediate_pred()).unwrap();
+        assert_eq!(s.symbol.symbol_name(&q), Some("identifier"));
+    }
+
+    #[test]
+    fn not_eq_is_negative() {
+        let q = query("(identifier) (#NOT-EQ? \"a\")\n");
+        assert!(matches!(
+            &q.immediate_predicates[0],
+            P::EqString {
+                is_positive: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn match_compiles_regex() {
+        let q = query("(identifier) (#MATCH? \"^a+$\")\n");
+        assert_eq!(q.immediate_predicates.len(), 1);
+        match &q.immediate_predicates[0] {
+            P::MatchString { re } => {
+                assert!(re.is_match(b"aaa"));
+                assert!(!re.is_match(b"b"));
+            }
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn identical_predicates_are_shared_between_steps() {
+        let src = "(identifier) (#EQ? \"a\")\n(identifier) (#EQ? \"a\")\n";
+        let q = query(src);
+        assert_eq!(q.immediate_predicates.len(), 1);
+        assert_eq!(steps_with_immediate_pred(&q), 2);
+    }
+
+    #[test]
+    fn distinct_predicates_are_kept_separate() {
+        let src =
+            "(identifier) (#EQ? \"a\")\n(identifier) (#EQ? \"b\")\n(identifier) (#NOT-EQ? \"a\")\n";
+        let q = query(src);
+        assert_eq!(q.immediate_predicates.len(), 3);
+        assert_eq!(steps_with_immediate_pred(&q), 3);
+    }
+
+    #[test]
+    fn predicate_on_second_pattern_only() {
+        let q = query("(string_literal)\n(identifier) (#EQ? \"a\")\n");
+        assert_eq!(q.immediate_predicates.len(), 1);
+        let s = q.steps.iter().find(|s| s.has_immediate_pred()).unwrap();
+        assert_eq!(s.symbol.symbol_name(&q), Some("identifier"));
+    }
+
+    #[test]
+    fn commented_predicate_is_ignored() {
+        let q = query("; (#EQ? \"x\")\n(identifier) (#EQ? \"a\")\n");
+        assert_eq!(q.immediate_predicates.len(), 1);
+        assert!(matches!(
+            &q.immediate_predicates[0],
+            P::EqString { str, .. } if &**str == "a"
+        ));
+    }
+
+    #[test]
+    fn invalid_regex_is_an_error() {
+        let err = query_err("(identifier) (#MATCH? \"(\")\n");
+        assert!(err.message.contains("Invalid regex"), "{}", err.message);
+    }
+
+    #[test]
+    fn lone_predicate_is_a_structure_error() {
+        let err = query_err("(#EQ? \"a\")\n");
+        assert_eq!(err.kind, QueryErrorKind::Structure);
+    }
 
     #[test_log::test]
     #[ignore]

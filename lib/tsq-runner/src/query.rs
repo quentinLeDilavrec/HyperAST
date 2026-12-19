@@ -332,7 +332,9 @@ impl Query {
                 i,
                 max_pattern_byte,
                 source,
-                query,
+                // SAFETY: `query` is valid until `ptr` is dropped (see layout checks in `ffi_extra`)
+                unsafe { (*query).patterns.as_slice() },
+                unsafe { (*query).step_offsets.as_slice() },
                 immediate_matches_calls,
                 row,
                 &mut immediate_predicates,

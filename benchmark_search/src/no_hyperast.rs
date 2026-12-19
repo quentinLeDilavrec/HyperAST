@@ -176,7 +176,8 @@ impl FileSkippingExecutor for (hyperast_tsquery::Query, hyperast_tsquery::Query)
         let all = precomp.used_precomputed;
         let mut matches = precomp.matches(cursor);
         while let Some(m) = matches.next() {
-            res |= 1 << m.pattern_index.to_usize();
+            let o = precomp.enabled_pattern_index(m.pattern_index).unwrap();
+            res |= 1 << o;
             if res == all {
                 break;
             }

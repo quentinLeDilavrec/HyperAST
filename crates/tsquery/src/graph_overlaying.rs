@@ -77,8 +77,9 @@ where
             let Some(m) = qcursor._next_match() else {
                 break;
             };
-            assert!(m.pattern_index.to_usize() < 16);
-            r |= 1 << m.pattern_index.to_usize() as u16;
+            let o = query.enabled_pattern_index(m.pattern_index).unwrap();
+            assert!(o < 16);
+            r |= 1 << o;
         }
         r
     }

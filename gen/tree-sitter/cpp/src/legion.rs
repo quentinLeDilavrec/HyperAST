@@ -343,7 +343,7 @@ where
             let b = node.start_byte();
             let a = b.saturating_sub(100);
             let c = global.sum_byte_length();
-            let d = c.saturating_add(100).min(text.len());
+            let d = std::cmp::min(c.saturating_add(100), text.len());
             eprintln!("{:?}", std::str::from_utf8(&text[a..b]).unwrap());
             eprintln!("{:?}", std::str::from_utf8(&text[b..c]).unwrap());
             eprintln!("{:?}", std::str::from_utf8(&text[c..d]).unwrap());

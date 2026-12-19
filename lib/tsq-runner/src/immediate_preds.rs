@@ -460,10 +460,7 @@ mod tests {
         assert_eq!(first_non_wild, 2);
     }
 
-    // --- Known problems, to be fixed. ---
-
     #[test]
-    #[ignore = "known bug: predicate-only patterns are counted as wildcard roots"]
     fn wildcard_root_pattern_count_only_counts_enabled_wildcard_roots() {
         for src in [
             "(identifier) (#EQ? \"a\")\n",

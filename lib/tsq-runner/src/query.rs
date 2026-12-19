@@ -360,6 +360,19 @@ impl Query {
                 pattern_map.remove(i);
             }
         }
+        // tree-sitter's own count also includes the predicate-only patterns removed above
+        // (their `done` step has the wildcard symbol), so recompute it on the cleaned `pattern_map`,
+        // where the wildcard rooted patterns are sorted first.
+        let wildcard_root_pattern_count = pattern_map
+            .iter()
+            .take_while(|e| steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
+            .count();
+        debug_assert!(
+            pattern_map[wildcard_root_pattern_count..]
+                .iter()
+                .all(|e| steps[e.step_index].symbol != crate::Symbol::WILDCARD_SYMBOL),
+            "wildcard rooted patterns must come first"
+        );
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = 0;
         for i in 0..patterns.len() {
@@ -384,7 +397,7 @@ impl Query {
             step_offsets,
             negated_fields: unsafe { &(*query).negated_fields }.into(),
             language: unsafe { ffi::ts_language_copy((*query).language) },
-            wildcard_root_pattern_count: unsafe { (*query).wildcard_root_pattern_count },
+            wildcard_root_pattern_count: wildcard_root_pattern_count as u16,
 
             capture_names,
             capture_quantifiers_vec,

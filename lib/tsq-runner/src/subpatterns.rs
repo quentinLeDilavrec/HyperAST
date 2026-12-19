@@ -56,7 +56,7 @@ impl Query {
         }
 
         // Split the query into two: one containing only the precomputed patterns, the other the rest.
-        let precomputed_ids = query.precomputed_pattern_ids();
+        let precomputed_ids = query.precomputed_pattern_ids().to_vec();
         let mut precomp = query.clone();
         let others = (query.pattern_map.iter())
             .map(|e| e.pattern_index)
@@ -104,14 +104,24 @@ impl Query {
         Ok(())
     }
 
-    /// Ids of the patterns registered as precomputed, in registration order.
-    fn precomputed_pattern_ids(&self) -> Vec<PatternId> {
-        let mut ids = Vec::new();
-        for (_, pid) in self.precomputed_patterns.iter().flat_map(|p| p.map.iter()) {
-            if !ids.contains(pid) {
-                ids.push(*pid);
-            }
-        }
+    /// Ids of the patterns registered as precomputed, the index is their rank.
+    fn precomputed_pattern_ids(&self) -> &[PatternId] {
+        (self.precomputed_patterns.as_ref()).map_or(&[], |p| p.pattern_ids())
+    }
+
+    /// Ids of the enabled precomputed patterns, ordered by rank.
+    ///
+    /// The rank of a precomputed pattern is the [`Query::enabled_pattern_index`] it gets once
+    /// all the other patterns are disabled (as in the `precomp` query of
+    /// [`Query::with_precomputed`]): disabling patterns preserves the relative order of the
+    /// remaining ones. Hence, bit `rank` of `PatternEntry::precomputed` tells that the pattern
+    /// includes the precomputed pattern `m.pattern_index` of a match in `precomp`
+    /// such that `precomp.enabled_pattern_index(m.pattern_index) == rank`.
+    fn precomputed_pattern_ids_by_rank(&self) -> Vec<PatternId> {
+        let mut ids = (self.precomputed_pattern_ids().iter().copied())
+            .filter(|pid| self.enabled_pattern_index(*pid).is_some())
+            .collect::<Vec<_>>();
+        ids.sort_by_key(|pid| self.enabled_pattern_map[pid.to_usize()]);
         ids
     }
 }
@@ -134,6 +144,8 @@ fn prepare_precomp(query: &Query, precomputeds: &impl ArrayStr) -> PrecomputedPa
 
 #[derive(Default, Debug, Clone)]
 pub(crate) struct PrecomputedPatterns {
+    /// Ids of the precomputed patterns, in registration order.
+    pids: Vec<PatternId>,
     map: Vec<(u64, PatternId)>,
     intermediate_hashes: Vec<u64>,
     pub(crate) max_sub_len: u16,
@@ -221,11 +233,17 @@ impl IncHasher {
 }
 
 impl PrecomputedPatterns {
+    pub(crate) fn pattern_ids(&self) -> &[PatternId] {
+        &self.pids
+    }
+
     const INTERM: u16 = 1; // TODO the other numbers do not always works, need some unit tests for a generic PrecomputedSlices
     pub(crate) fn add_precomputed_pattern(&mut self, query: &Query, patternid: PatternId) {
         let pattern = &query.patterns[patternid];
         let stepid = pattern.steps.offset;
         assert!(query.steps.contains_slice(&pattern.steps));
+        assert!(!self.pids.contains(&patternid), "already registered");
+        self.pids.push(patternid);
         let hasher = IncHasher(std::hash::DefaultHasher::new(), 0);
         let mut stack = vec![(hasher, stepid)];
         loop {
@@ -272,7 +290,7 @@ impl PrecomputedPatterns {
         let hasher = IncHasher(std::hash::DefaultHasher::new(), 0);
         let mut stack = vec![(hasher, stepid)];
         loop {
-            let Some((mut hasher, id)) = stack.pop() else {
+            let Some((hasher, id)) = stack.pop() else {
                 return res;
             };
             if hasher.1 >= self.max_sub_len {
@@ -596,13 +614,15 @@ fn hash_single_step12(
 
 /// Sets `PatternEntry::precomputed` of the patterns that are not precomputed themselves.
 ///
-/// Bit `k` means that the `k`th precomputed source (in the order of `precomputeds`) is included
-/// in the pattern. `k` is **not** a [`PatternId`]: predicate-only patterns also take ids,
-/// so ids of precomputed patterns are not contiguous in general.
+/// Bit `k` means that the precomputed pattern of rank `k` is included in the pattern,
+/// see [`Query::precomputed_pattern_ids_by_rank`]: it is its `enabled_pattern_index`
+/// in the `precomp` query. `k` is **not** a [`PatternId`] (predicate-only patterns also
+/// take ids) and not always the position in `precomputeds` either (`pattern_map` is
+/// ordered by root symbol).
 pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayStr) {
     query.used_precomputed = Precomps::MAX;
-    let ranks = query.precomputed_pattern_ids();
-    debug_assert_eq!(ranks.len(), precomputeds.len());
+    debug_assert_eq!(query.precomputed_pattern_ids().len(), precomputeds.len());
+    let ranks = query.precomputed_pattern_ids_by_rank();
     let rank_of = |pid: PatternId| ranks.iter().position(|x| *x == pid).unwrap();
     for i in query
         .enabled_pattern_map
@@ -788,6 +808,22 @@ mod tests {
         assert_eq!(bits(&precomp, 2), 0b0);
         assert_eq!(bits(&rest, 3), 0b11);
         assert_eq!(rest.used_precomputed, 0b11);
+    }
+
+    #[test]
+    fn precomputed_bits_follow_enabled_pattern_index_of_precomp() {
+        // `pattern_map` is ordered by root symbol: `identifier` comes before `string_literal`
+        // whatever the order of the sources.
+        let (precomp, rest) = split(
+            &["(string_literal)", "(identifier) (#EQ? \"a\")"],
+            "(string_literal)\n(identifier) (#EQ? \"a\")",
+        );
+        // pattern ids: 0 (string_literal), 1 (identifier), 2 (predicate-only), then the query
+        let pid = PatternId::new;
+        assert_eq!(precomp.enabled_pattern_index(pid(1)), Some(0));
+        assert_eq!(precomp.enabled_pattern_index(pid(0)), Some(1));
+        assert_eq!(bits(&rest, 4), 0b01, "identifier, rank 0");
+        assert_eq!(bits(&rest, 3), 0b10, "string_literal, rank 1");
     }
 
     #[test]

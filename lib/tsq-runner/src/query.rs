@@ -298,7 +298,16 @@ impl Query {
                             is_positive,
                         ));
                     }
-                    "EQ?" | "NOT-EQ?" | "MATCH?" | "ANY" => {
+                    "EQ?" | "NOT-EQ?" | "MATCH?" | "ANY?" => {
+                        if p.len() != 2 || p[1].type_ != TYPE_STRING {
+                            return Err(predicate_error(
+                                row,
+                                format!(
+                                    "#{operator_name} expects exactly one string argument, got {} argument(s)",
+                                    p.len() - 1
+                                ),
+                            ));
+                        }
                         let p1 = string_values[p[1].value_id as usize].to_string();
                         immediate_matches_calls.push((operator_name, p1));
                     }
@@ -320,17 +329,8 @@ impl Query {
                 }
             }
 
-            let next_pat_index = i + 1;
-            let max_pattern_byte = if next_pat_index < pattern_count {
-                let b =
-                    unsafe { ffi::ts_query_start_byte_for_pattern(ptr.0, next_pat_index as u32) };
-                (b + 1) as usize
-            } else {
-                source.len()
-            };
             crate::immediate_preds::compute_immediate_preds(
                 i,
-                max_pattern_byte,
                 source,
                 // SAFETY: `query` is valid until `ptr` is dropped (see layout checks in `ffi_extra`)
                 unsafe { (*query).patterns.as_slice() },

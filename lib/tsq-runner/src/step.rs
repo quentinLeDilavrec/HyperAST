@@ -316,7 +316,7 @@ impl From<&crate::ffi_extra::TSQueryStep> for QueryStep {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct StepOffset {
     pub(crate) byte_offset: u32,
     pub(crate) step_index: StepId,

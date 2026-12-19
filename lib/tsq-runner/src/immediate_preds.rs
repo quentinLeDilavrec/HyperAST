@@ -3,117 +3,112 @@ use crate::QueryError;
 use crate::QueryErrorKind;
 use crate::ffi_extra::QueryPattern;
 use crate::ffi_extra::TSStepOffset;
+use crate::predicate::ImmediateTextPredicate;
 use crate::predicate_error;
 
+fn structure_error(message: &str) -> QueryError {
+    QueryError {
+        row: 0,
+        column: 0,
+        offset: 0,
+        message: message.into(),
+        kind: QueryErrorKind::Structure,
+    }
+}
+
+/// Registers the immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) written in pattern `i`.
+///
+/// `immediate_matches_calls` are the `(operator, argument)` of those predicates, in source order.
+/// Each predicate is attached to the closest preceding step that is not itself a predicate,
+/// the result is appended to `immediate_pred_steps` as `(step, index in immediate_predicates)`.
+/// Equal predicates are deduplicated in `immediate_predicates`.
+///
+/// The predicates of the pattern are found in the source through the `step_offsets` that fall
+/// inside the byte range of the pattern.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compute_immediate_preds(
     i: usize,
-    max_pattern_byte: usize,
     source: &str,
     patterns: &[QueryPattern],
     step_offsets: &[TSStepOffset],
     immediate_matches_calls: Vec<(&str, String)>,
     row: usize,
-    immediate_predicates: &mut Vec<crate::predicate::ImmediateTextPredicate>,
+    immediate_predicates: &mut Vec<ImmediateTextPredicate>,
     immediate_pred_steps: &mut Vec<(StepId, usize)>,
 ) -> Result<(), QueryError> {
-    let start_byte = patterns[i].start_byte as usize;
-    let comment_line_removed = &comment_lines_removed(source);
-    let re = regex::Regex::new("[(]#(EQ|NOT-EQ|MATCH|ANY)[?]").unwrap();
-    let haystack = &comment_line_removed[start_byte..max_pattern_byte];
-    let glob_caps = re.find_iter(haystack);
-    let glob_caps_count = glob_caps.count();
-    assert_eq!(immediate_matches_calls.len(), glob_caps_count); // Not compatible with comments
-    let step_id = {
-        let mut i = i;
-        let mut step_id = patterns[i].steps.offset;
-        while patterns[i].steps.length == 1 {
-            if step_id == 0 {
-                return Err(QueryError {
-                    row: 0,
-                    column: 0,
-                    offset: 0,
-                    message: "Predicates have to be applied on something".into(),
-                    kind: QueryErrorKind::Structure,
-                });
-            }
-            step_id -= 1;
-            assert_ne!(i, 0);
-            i -= 1;
-        }
-        step_id
-    };
-    let limit_step_id = {
-        let slice = &patterns[i].steps;
-        let mut limit_step_id = slice.offset + slice.length;
-        let mut i = i + 1;
-        while i < patterns.len() {
-            let length = patterns[i].steps.length;
-            assert_eq!(limit_step_id, patterns[i].steps.offset);
-            limit_step_id += length;
-            if length > 1 {
-                break;
-            }
-            i += 1;
-        }
-        limit_step_id as usize
-    };
-    let mut stp_id = 0;
-    while stp_id < step_offsets.len() && (step_offsets[stp_id].step_index as u32) < step_id {
-        stp_id += 1;
-    }
-    assert_eq!(glob_caps_count, immediate_matches_calls.len(), "{}", i);
+    let source = comment_lines_removed(source);
+    let pattern = &patterns[i];
+    let range = pattern.start_byte..pattern.end_byte;
     let re = regex::Regex::new("^[(]#(EQ|NOT-EQ|MATCH|ANY)[?]").unwrap();
-    let mut matched_count = 0;
-    while stp_id < step_offsets.len()
-        && (step_offsets[stp_id].step_index as usize) < limit_step_id
-        && matched_count < immediate_matches_calls.len()
-    {
-        let so = &step_offsets[stp_id];
-        let haystack = &comment_line_removed[so.byte_offset as usize..];
-        let cap = re.captures(haystack);
-        if let Some(cap) = &cap {
-            let op = cap.get(1).unwrap().as_str();
-            if stp_id == 0 {
-                return Err(QueryError {
-                    row: 0,
-                    column: 0,
-                    offset: 0,
-                    message: "You cannot use a single predicate as a query".into(),
-                    kind: QueryErrorKind::Structure,
-                });
-            }
-            let so2 = &step_offsets[stp_id - 1];
-            assert_eq!(
-                immediate_matches_calls[matched_count].0,
-                &format!("{}?", op)
-            );
-            let value = if op == "EQ" || op == "NOT-EQ" {
-                crate::predicate::ImmediateTextPredicate::EqString {
-                    str: immediate_matches_calls[matched_count].1.clone().into(),
-                    is_positive: op == "EQ",
-                }
-            } else if op == "MATCH" {
-                let regex = &immediate_matches_calls[matched_count].1;
-                crate::predicate::ImmediateTextPredicate::MatchString {
-                    re: regex::bytes::Regex::new(regex)
-                        .map_err(|_| predicate_error(row, format!("Invalid regex '{regex}'")))?,
-                }
-            } else {
-                todo!("{}", op)
-            };
-            if let Some(i) = immediate_predicates.iter().position(|x| x == &value) {
-                immediate_pred_steps.push((StepId::new(so2.step_index), i));
-            } else {
-                immediate_pred_steps
-                    .push((StepId::new(so2.step_index), immediate_predicates.len()));
-                immediate_predicates.push(value);
-            }
-            matched_count += 1;
+
+    // occurrences, in source order, of immediate predicates in this pattern
+    let found: Vec<(usize, &str)> = (step_offsets.iter().enumerate())
+        .filter(|(_, so)| range.contains(&so.byte_offset))
+        .filter_map(|(idx, so)| {
+            let cap = re.captures(&source[so.byte_offset as usize..])?;
+            Some((idx, cap.get(1).unwrap().as_str()))
+        })
+        .collect();
+    if found.len() != immediate_matches_calls.len() {
+        return Err(predicate_error(
+            row,
+            format!(
+                "Found {} immediate predicates in the source but {} in the query",
+                found.len(),
+                immediate_matches_calls.len()
+            ),
+        ));
+    }
+
+    for ((idx, op), (call, arg)) in found.into_iter().zip(&immediate_matches_calls) {
+        if *call != format!("{op}?") {
+            return Err(predicate_error(
+                row,
+                format!("Expected predicate #{op}? but the query contains #{call}"),
+            ));
         }
-        stp_id += 1;
+        let value = match op {
+            "EQ" | "NOT-EQ" => ImmediateTextPredicate::EqString {
+                str: arg.clone().into(),
+                is_positive: op == "EQ",
+            },
+            "MATCH" => ImmediateTextPredicate::MatchString {
+                re: regex::bytes::Regex::new(arg)
+                    .map_err(|_| predicate_error(row, format!("Invalid regex '{arg}'")))?,
+            },
+            _ => {
+                return Err(predicate_error(
+                    row,
+                    format!("The immediate predicate #{op}? is not supported yet"),
+                ));
+            }
+        };
+        let target = predicate_target_step(patterns, step_offsets[idx].step_index)
+            .ok_or_else(|| structure_error("You cannot use a single predicate as a query"))?;
+        let value_idx = match immediate_predicates.iter().position(|x| x == &value) {
+            Some(p) => p,
+            None => {
+                immediate_predicates.push(value);
+                immediate_predicates.len() - 1
+            }
+        };
+        immediate_pred_steps.push((StepId::new(target), value_idx));
     }
     Ok(())
+}
+
+/// Step a predicate applies to, given the `step_index` recorded for the predicate.
+///
+/// A predicate does not create a step, so its recorded index is the one of the step that follows it.
+/// The target is thus the closest step before that is not the final `done` step of a pattern
+/// (e.g. predicate-only patterns are made of a `done` step only).
+fn predicate_target_step(patterns: &[QueryPattern], step_index: u16) -> Option<u16> {
+    let is_done_step = |s: u16| {
+        patterns
+            .iter()
+            .any(|p| p.steps.offset + p.steps.length - 1 == s as u32)
+    };
+    (0..step_index).rev().find(|s| !is_done_step(*s))
 }
 
 fn comment_lines_removed(src: &str) -> String {
@@ -489,16 +484,57 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "known bug: a predicate after a general predicate is attached to its own empty pattern"]
     fn immediate_pred_after_general_predicate_applies_to_the_node() {
         let q = query("(identifier) @a (#eq? @a \"b\") (#EQ? \"x\")\n");
         assert_eq!(imm_steps(&q), [0]);
+        assert_eq!(q.immediate_predicates.len(), 1);
     }
 
     #[test]
-    #[ignore = "known bug: calls are collected per operator kind but matched in source order"]
     fn mixed_immediate_predicates_in_one_pattern() {
         let q = query("(identifier) @a (#EQ? \"a\") (#MATCH? \"b\")\n");
+        assert_eq!(q.immediate_predicates.len(), 2);
+        assert!(matches!(&q.immediate_predicates[0], P::EqString { .. }));
+        assert!(matches!(&q.immediate_predicates[1], P::MatchString { .. }));
+        assert_eq!(imm_steps(&q), [0]);
+    }
+
+    // --- Errors instead of panics ---
+
+    #[test]
+    fn any_is_reported_as_unsupported() {
+        let err = query_err("(identifier) (#ANY? \"b\")\n");
+        assert_eq!(err.kind, QueryErrorKind::Predicate);
+        assert!(err.message.contains("ANY"), "{}", err.message);
+    }
+
+    #[test]
+    fn wrong_arity_is_an_error() {
+        for src in [
+            "(identifier) (#EQ?)\n",
+            "(identifier) (#EQ? \"a\" \"b\")\n",
+            "(identifier) @a (#MATCH? @a)\n",
+        ] {
+            let err = query_err(src);
+            assert_eq!(err.kind, QueryErrorKind::Predicate, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn lone_predicates_in_a_row_are_a_structure_error() {
+        let err = query_err("(#EQ? \"a\") (#EQ? \"b\")\n");
+        assert_eq!(err.kind, QueryErrorKind::Structure);
+    }
+
+    #[test]
+    fn lone_predicate_after_a_pattern_in_a_comment_only_prefix() {
+        let err = query_err("; (identifier)\n(#EQ? \"a\")\n");
+        assert_eq!(err.kind, QueryErrorKind::Structure);
+    }
+
+    #[test]
+    fn pattern_ranges_are_not_confused_by_predicate_text_in_strings() {
+        let q = query("(string_literal) @s (#EQ? \"(#EQ? x\")\n(identifier) (#EQ? \"a\")\n");
         assert_eq!(q.immediate_predicates.len(), 2);
     }
 

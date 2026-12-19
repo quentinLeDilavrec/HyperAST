@@ -18,18 +18,25 @@ impl Query {
         language: tree_sitter::Language,
         precomputeds: impl ArrayStr,
     ) -> Result<(Self, Self), tree_sitter::QueryError> {
-        // Build the combined source containing precomputed patterns followed by the main query
-        let source = &(format!(
-            "{}\n\n{}",
-            precomputeds
-                .iter()
-                .map(|x| format!("{}\n", x))
-                .collect::<String>(),
-            query
-        ));
+        // Build the combined source containing precomputed patterns followed by the main query,
+        // remembering where each precomputed pattern is.
+        let mut source = String::new();
+        let mut precomputed_ranges = Vec::with_capacity(precomputeds.len());
+        for p in precomputeds.iter() {
+            let start = source.len();
+            source.push_str(p);
+            source.push('\n');
+            precomputed_ranges.push(start..source.len());
+        }
+        source.push_str("\n\n");
+        source.push_str(query);
+        let source = &source;
         log::trace!("parse query");
         let mut query = Self::new(source, language)?;
         log::trace!("pattern_map: {:?}", &query.pattern_map);
+
+        // `prepare_precomp` relies on each precomputed source being exactly one pattern.
+        query.check_precomputed_are_single_patterns(source, &precomputed_ranges)?;
 
         // Prepare precomputed sub‑patterns
         log::trace!("prepare subqueries");
@@ -71,6 +78,32 @@ impl Query {
 }
 
 impl Query {
+    /// Checks that each precomputed source, found at `ranges` of `source`, compiled to exactly
+    /// one pattern. Predicate-only patterns (`(#EQ? ...)` after a pattern) are not counted.
+    fn check_precomputed_are_single_patterns(
+        &self,
+        source: &str,
+        ranges: &[std::ops::Range<usize>],
+    ) -> Result<(), tree_sitter::QueryError> {
+        for (i, range) in ranges.iter().enumerate() {
+            let count = (self.pattern_map.iter())
+                .filter(|e| range.contains(&(self.patterns[e.pattern_index].start_byte as usize)))
+                .count();
+            if count != 1 {
+                return Err(tree_sitter::QueryError {
+                    row: source[..range.start].matches('\n').count(),
+                    column: 0,
+                    offset: range.start,
+                    message: format!(
+                        "Precomputed pattern {i} must be exactly one pattern, found {count}"
+                    ),
+                    kind: tree_sitter::QueryErrorKind::Structure,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Ids of the patterns registered as precomputed, in registration order.
     fn precomputed_pattern_ids(&self) -> Vec<PatternId> {
         let mut ids = Vec::new();
@@ -647,11 +680,15 @@ mod tests {
 
     /// Bitset of the precomputed patterns found in pattern number `pid` of the whole query
     /// (precomputed patterns come first, so `pid` counts them).
+    #[track_caller]
     fn bits(q: &Query, pid: usize) -> Precomps {
         q.pattern_map
             .iter()
             .find(|e| e.pattern_index == PatternId::new(pid))
-            .unwrap_or_else(|| panic!("pattern {pid} is not in the pattern map"))
+            .unwrap_or_else(|| {
+                dbg!(&q.pattern_map);
+                panic!("pattern {pid} is not in the pattern map")
+            })
             .precomputed
     }
 
@@ -725,7 +762,8 @@ mod tests {
         );
         assert_eq!(bits(&precomp, 0), 0b0);
         assert_eq!(bits(&precomp, 2), 0b0);
-        assert_eq!(bits(&rest, 2), 0b11);
+        assert_eq!(bits(&rest, 3), 0b11);
+        assert_eq!(rest.used_precomputed, 0b11);
     }
 
     #[test]
@@ -861,6 +899,78 @@ mod tests {
             "(class_declaration name: (identifier) @y)",
         );
         assert_eq!(bits(&rest, 1), 0b1);
+    }
+
+    fn precomputed_err(precomputeds: &[&str]) -> tree_sitter::QueryError {
+        Query::with_precomputed("(identifier) @x", java(), precomputeds)
+            .err()
+            .unwrap()
+    }
+
+    #[test]
+    fn precomputed_source_with_several_patterns_is_an_error() {
+        let err = precomputed_err(&["(identifier) @p (string_literal) @q"]);
+        assert_eq!(err.kind, tree_sitter::QueryErrorKind::Structure);
+        assert!(err.message.contains("found 2"), "{}", err.message);
+        assert_eq!((err.row, err.offset), (0, 0));
+    }
+
+    #[test]
+    fn precomputed_source_without_pattern_is_an_error() {
+        for empty in ["", "; only a comment", "  "] {
+            let err = precomputed_err(&["(identifier) @a", empty, "(string_literal) @b"]);
+            assert_eq!(
+                err.kind,
+                tree_sitter::QueryErrorKind::Structure,
+                "{empty:?}"
+            );
+            assert!(err.message.contains("pattern 1"), "{}", err.message);
+            assert!(err.message.contains("found 0"), "{}", err.message);
+            assert_eq!(err.row, 1, "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn precomputed_error_points_at_the_faulty_source() {
+        let err = precomputed_err(&["(identifier) @a", "(string_literal) (identifier)"]);
+        assert!(err.message.contains("pattern 1"), "{}", err.message);
+        assert_eq!(err.offset, "(identifier) @a\n".len());
+    }
+
+    /// Copy of `hyperast_vcs_git::processors::java::SUB_QUERIES`.
+    const PRODUCTION_SUB_QUERIES: &[&str] = &[
+        "(method_invocation\n    (identifier) (#EQ? \"fail\")\n)",
+        "(try_statement\n    (block)\n    (catch_clause)\n)",
+        "(marker_annotation\n    name: (identifier) (#EQ? \"Test\")\n)",
+        "(constructor_declaration)",
+        "(class_declaration)",
+        "(interface_declaration)",
+        "(method_invocation\n        name: (identifier) (#EQ? \"sleep\")\n    )",
+        "(marker_annotation\n        name: (identifier) (#EQ? \"Ignored\")\n    )",
+        "(block\n        \"{\"\n        .\n        \"}\"\n    )",
+        "(method_invocation\n        (identifier) (#EQ? \"assertEquals\")\n    )",
+        "(method_invocation\n        (identifier) (#EQ? \"assertSame\")\n    )",
+        "(method_invocation\n        (identifier) (#EQ? \"assertThat\")\n    )",
+        "(program)",
+    ];
+
+    #[test]
+    fn production_precomputed_patterns_are_accepted() {
+        let (precomp, rest) = split(PRODUCTION_SUB_QUERIES, "(class_declaration) @c");
+        assert_eq!(
+            precomp.enabled_pattern_count(),
+            PRODUCTION_SUB_QUERIES.len()
+        );
+        assert_eq!(rest.enabled_pattern_count(), 1);
+    }
+
+    #[test]
+    fn precomputed_source_with_a_predicate_is_still_one_pattern() {
+        let (precomp, _) = split(
+            &["(identifier) (#EQ? \"a\")", "(string_literal)"],
+            "(identifier)",
+        );
+        assert_eq!(precomp.enabled_pattern_count(), 2);
     }
 
     #[test]

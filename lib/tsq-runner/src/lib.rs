@@ -295,7 +295,7 @@ pub trait Node: for<'a> TextLending<'a> + Clone + PartialEq {
 
     /// Returns true when (the source code represented by) `self` is textually isomorphic to (the source code represented by) `other`, otherwise false.
     /// Equivalent to:
-    /// ```rust,no_run
+    /// ```ignore
     /// self.text_equal(text_provider, other.text(text_provider))
     /// ```
     /// In case subtrees are already deduplicated (based on their isomorphicity) then it is a simple reference comparison.

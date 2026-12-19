@@ -7,7 +7,6 @@ impl Debug for Query {
         f.debug_struct("Query")
             // .field("steps", &self.steps)
             .field("pattern_map", &self.pattern_map)
-            .field("pattern_map2", &self.pattern_map2)
             .field("patterns", &self.patterns)
             // .field("step_offsets", &self.step_offsets)
             // .field("negated_fields", &self.negated_fields)

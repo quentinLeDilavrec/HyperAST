@@ -351,11 +351,6 @@ where
                     }
                 }
             }
-            if self.max_start_depth == 0 {
-                for pattern in &query.pattern_map2 {
-                    self.exec_state.add_state(query, self.depth, pattern);
-                }
-            }
             // Add new states for any patterns whose root node matches this node.
             if let Some(mut i) = query.pattern_map_search(symbol) {
                 let mut pattern = &query.pattern_map[i];

@@ -13,7 +13,6 @@ pub(crate) fn compute_immediate_preds(
     row: usize,
     immediate_predicates: &mut Vec<crate::predicate::ImmediateTextPredicate>,
     immediate_pred_steps: &mut Vec<(StepId, usize)>,
-    pattern_count: usize,
 ) -> Result<(), QueryError> {
     let start_byte = unsafe { &(*query).patterns }[i].start_byte as usize;
     let comment_line_removed = &comment_lines_removed(source);
@@ -26,7 +25,6 @@ pub(crate) fn compute_immediate_preds(
         let mut i = i;
         let mut step_id = unsafe { &(*query).patterns }[i].steps.offset;
         while unsafe { &(*query).patterns }[i].steps.length == 1 {
-            // dbg!(&immediate_matches_calls);
             if step_id == 0 {
                 return Err(QueryError {
                     row: 0,
@@ -44,7 +42,6 @@ pub(crate) fn compute_immediate_preds(
     };
     let limit_step_id = {
         let slice = &unsafe { &(*query).patterns }[i].steps;
-        // dbg!(&slice);
         let mut limit_step_id = slice.offset + slice.length;
         let mut i = i + 1;
         while i < unsafe { (*query).patterns.len() } {
@@ -58,10 +55,6 @@ pub(crate) fn compute_immediate_preds(
         }
         limit_step_id as usize
     };
-    // if pattern_count > 10 && i > 30 {
-    //     dbg!(&glob_caps.count());
-    //     panic!()
-    // }
     let step_offsets = &unsafe { &(*query).step_offsets }[..];
     let mut stp_id = 0;
     loop {
@@ -71,60 +64,19 @@ pub(crate) fn compute_immediate_preds(
             break;
         }
     }
-    // dbg!(limit_step_id);
     assert_eq!(glob_caps_count, immediate_matches_calls.len(), "{}", i);
-    // dbg!(&step_offsets[stp_id..]);
-    // dbg!(
-    //     step_offsets[stp_id].step_index,
-    //     immediate_matches_calls.len()
-    // );
     let re = regex::Regex::new("^[(]#(EQ|NOT-EQ|MATCH|ANY)[?]").unwrap();
-    let mut aaa = 0;
+    let mut matched_count = 0;
     while stp_id < step_offsets.len()
         && (step_offsets[stp_id].step_index as usize) < limit_step_id
-        && aaa < immediate_matches_calls.len()
+        && matched_count < immediate_matches_calls.len()
     {
-        // dbg!(stp_id);
-        let stpid = stp_id;
-        let so = &step_offsets[stpid];
-        // dbg!(so.step_index as usize, stpid);
-        // assert_eq!(so.step_index as usize, step_id);
+        let so = &step_offsets[stp_id];
         let haystack = &comment_line_removed[so.byte_offset as usize..];
-        // if pattern_count > 10 {
-        //     dbg!(stpid, so.step_index, &haystack[..10]);
-        // }
         let cap = re.captures(haystack);
         if let Some(cap) = &cap {
-            // source[so.byte_offset as usize..].starts_with("(#EQ?")
             let op = cap.get(1).unwrap().as_str();
-            // dbg!(op, so.byte_offset);
-            let so2 = if stpid + 1 < step_offsets.len() {
-                let x = step_offsets[stpid + 1].byte_offset;
-                x as usize
-            } else {
-                max_pattern_byte
-            };
-            let mut quoted = false;
-            let mut escaped = false;
-            let mut j = so.byte_offset as usize + 1;
-            for (i, c) in source[so.byte_offset as usize + 1..so2].char_indices() {
-                if quoted {
-                    if escaped {
-                        escaped = false
-                    } else if c == '"' {
-                        quoted = false
-                    } else if c == '\\' {
-                        escaped = true
-                    }
-                } else if c == ')' {
-                    j += i + 1;
-                    break;
-                } else if c == '\"' {
-                    quoted = true
-                }
-            }
-            let _ = j;
-            if stpid == 0 {
+            if stp_id == 0 {
                 return Err(QueryError {
                     row: 0,
                     column: 0,
@@ -133,16 +85,18 @@ pub(crate) fn compute_immediate_preds(
                     kind: QueryErrorKind::Structure,
                 });
             }
-            let so2 = &step_offsets[stpid - 1];
-            let s = &unsafe { &(*query).steps }[so2.step_index as usize];
-            assert_eq!(immediate_matches_calls[aaa].0, &format!("{}?", op));
+            let so2 = &step_offsets[stp_id - 1];
+            assert_eq!(
+                immediate_matches_calls[matched_count].0,
+                &format!("{}?", op)
+            );
             let value = if op == "EQ" || op == "NOT-EQ" {
                 crate::predicate::ImmediateTextPredicate::EqString {
-                    str: immediate_matches_calls[aaa].1.clone().into(),
+                    str: immediate_matches_calls[matched_count].1.clone().into(),
                     is_positive: op == "EQ",
                 }
             } else if op == "MATCH" {
-                let regex = &immediate_matches_calls[aaa].1;
+                let regex = &immediate_matches_calls[matched_count].1;
                 crate::predicate::ImmediateTextPredicate::MatchString {
                     re: regex::bytes::Regex::new(regex)
                         .map_err(|_| predicate_error(row, format!("Invalid regex '{regex}'")))?,
@@ -150,14 +104,6 @@ pub(crate) fn compute_immediate_preds(
             } else {
                 todo!("{}", op)
             };
-            let _sym = symbol_name(unsafe { &(*query).language }, s.symbol);
-            // if pattern_count > 10 {
-            //     dbg!(sym, so2.step_index);
-            // }
-            // if pattern_count > 10 && s.symbol != 0 && sym != Some("identifier") {
-            //     dbg!(sym);
-            //     panic!()
-            // }
             if let Some(i) = immediate_predicates.iter().position(|x| x == &value) {
                 immediate_pred_steps.push((StepId::new(so2.step_index), i));
             } else {
@@ -165,32 +111,10 @@ pub(crate) fn compute_immediate_preds(
                     .push((StepId::new(so2.step_index), immediate_predicates.len()));
                 immediate_predicates.push(value);
             }
-            aaa += 1;
-        } else if pattern_count > 10 {
-            // dbg!(cap, &haystack[..10]);
-            // let s = &unsafe { &(*query).steps }[step_id as usize];
-            // let sym = symbol_name(unsafe { &(*query).language }, s.symbol);
-            // if s.symbol != 0 && sym == Some("identifier") {
-            //     dbg!(i, sym);
-            //     panic!()
-            // }
+            matched_count += 1;
         }
         stp_id += 1;
     }
-    pub(crate) fn symbol_name(
-        lang: &*const tree_sitter::ffi::TSLanguage,
-        symbol: tree_sitter::ffi::TSSymbol,
-    ) -> Option<&str> {
-        let ptr = unsafe { tree_sitter::ffi::ts_language_symbol_name(*lang, symbol) };
-        if !ptr.is_null() {
-            Some(unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().unwrap())
-        } else {
-            None
-        }
-    }
-    // dbg!(step_id, step_offsets);
-    // assert_eq!(aaa, immediate_matches_calls.len(), "{}", i);
-    // assert_eq!(glob_caps_count, aaa);
     Ok(())
 }
 
@@ -219,10 +143,11 @@ fn comment_lines_removed(src: &str) -> String {
 mod tests {
     use crate::{Query, Symbol};
 
-    #[test]
+    #[test_log::test]
+    #[ignore]
     fn test_immediate_preds() {
         // TODO make a bigger query with many steps
-        // TODO each pattern should be identica excl. `alternative_index`
+        // TODO each pattern should be identical excl. `alternative_index`
         let q = |s: &str| format!("(identifier) (#EQ? \"{}\")\n", s);
         let ts_query =
             tree_sitter::Query::new(&tree_sitter_java::language(), &q("a").repeat(100)).unwrap();

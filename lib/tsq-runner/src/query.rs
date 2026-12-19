@@ -337,7 +337,6 @@ impl Query {
                 row,
                 &mut immediate_predicates,
                 &mut immediate_pred_steps,
-                pattern_count,
             )?;
             // property_predicates_vec.push(property_predicates.into());
             // property_settings_vec.push(property_settings.into());
@@ -359,27 +358,6 @@ impl Query {
                 pattern_map.remove(i);
             }
         }
-        #[allow(clippy::if_same_then_else)] // all branches currently discard the entry
-        let pattern_map2 = pattern_map
-            .iter()
-            .filter_map(|x| {
-                if steps[x.step_index].done() {
-                    None
-                } else if steps[x.step_index].depth > 0 {
-                    None
-                    // let step_index = patterns[x.pattern_index].steps.offset;
-                    // assert_eq!(steps[step_index].depth, 0);
-                    // Some(PatternEntry {
-                    //     step_index,
-                    //     pattern_index: x.pattern_index,
-                    //     is_rooted: x.is_rooted,
-                    //     precomputed: x.precomputed,
-                    // })
-                } else {
-                    None
-                }
-            })
-            .collect();
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = 0;
         for i in 0..patterns.len() {
@@ -400,7 +378,6 @@ impl Query {
         let mut query = Query {
             steps,
             pattern_map,
-            pattern_map2,
             patterns,
             step_offsets,
             negated_fields: unsafe { &(*query).negated_fields }.into(),
@@ -420,7 +397,7 @@ impl Query {
             enabled_pattern_count,
         };
         for (s, i) in immediate_pred_steps {
-            if query.steps.set_immediate_pred(s, i as u32) {}
+            query.steps.set_immediate_pred(s, i as u32);
         }
         std::mem::forget(ptr);
         log::info!("\n{}", query);
@@ -528,9 +505,6 @@ impl Query {
             byte_offset = source.len();
         }
 
-        if !query.pattern_map2.is_empty() {
-            todo!()
-        }
         if query.precomputed_patterns.is_some() {
             todo!()
         }

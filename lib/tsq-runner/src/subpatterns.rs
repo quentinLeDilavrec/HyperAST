@@ -251,7 +251,7 @@ impl PrecomputedPatterns {
                 // - forward is a ? or * quant
                 // - backward is a + or * quant
             } else {
-                hash_single_step(query, id, false, false, &mut hasher.0);
+                hash_single_step(query, id, false, false, true, &mut hasher.0);
                 hasher.1 += 1;
             }
             let mut id = id;
@@ -317,62 +317,72 @@ impl PrecomputedPatterns {
                 id.inc();
                 stack.push((hasher.clone(), id));
             }
-            macro_rules! hsh {
-                () => {
-                    hsh!([false, false]);
-                    hsh!(last_child);
-                    hsh!(immediate);
-                    if step.is_immediate() && step.is_last_child() {
-                        hsh!([true, true]);
-                        hsh!(hash_single_step, true, true);
-                    }
-                };
-                (field, $imm:expr, $last:expr) => {
-                    if step.field != 0 {
-                        hsh!(hash_single_step1, $imm, $last);
-                    }
-                };
-                (symbol, $imm:expr, $last:expr) => {
-                    if step.symbol != Symbol::END {
-                        hsh!(hash_single_step2, $imm, $last);
-                    }
-                };
-                (field & symbol, $imm:expr, $last:expr) => {
-                    if step.field != 0 && step.symbol != Symbol::END {
-                        hsh!(hash_single_step12, $imm, $last);
-                    }
-                };
-                (last_child) => {
-                    if step.is_last_child() {
-                        hsh!([false, true]);
-                        hsh!(hash_single_step, false, true);
-                    }
-                };
-                (immediate) => {
-                    if step.is_immediate() {
-                        hsh!([true, false]);
-                        hsh!(hash_single_step, true, false);
-                    }
-                };
-                ([$imm:expr, $last:expr]) => {
-                    hsh!(field, $imm, $last);
-                    hsh!(symbol, $imm, $last);
-                    hsh!(field & symbol, $imm, $last);
-                };
-                ($f:ident, $imm:expr, $last:expr) => {
-                    let mut hasher = hasher.clone();
-                    // hasher.1 += 1; // TODO intermediate hashing
-                    $f(query, id, $imm, $last, &mut hasher.0);
-                    let mut id = id;
-                    id.inc();
-                    stack.push((hasher, id));
-                };
+            // A step constrained by an immediate predicate is also included in a precomputed
+            // step without that predicate (but not the other way around).
+            let pred_variants: &[bool] = if step.has_immediate_pred() {
+                &[true, false]
+            } else {
+                &[true]
+            };
+            for &pred in pred_variants {
+                macro_rules! hsh {
+                    () => {
+                        hsh!([false, false]);
+                        hsh!(last_child);
+                        hsh!(immediate);
+                        if step.is_immediate() && step.is_last_child() {
+                            hsh!([true, true]);
+                            hsh!(hash_single_step, true, true);
+                        }
+                    };
+                    (field, $imm:expr, $last:expr) => {
+                        if step.field != 0 {
+                            hsh!(hash_single_step1, $imm, $last);
+                        }
+                    };
+                    (symbol, $imm:expr, $last:expr) => {
+                        if step.symbol != Symbol::END {
+                            hsh!(hash_single_step2, $imm, $last);
+                        }
+                    };
+                    (field & symbol, $imm:expr, $last:expr) => {
+                        if step.field != 0 && step.symbol != Symbol::END {
+                            hsh!(hash_single_step12, $imm, $last);
+                        }
+                    };
+                    (last_child) => {
+                        if step.is_last_child() {
+                            hsh!([false, true]);
+                            hsh!(hash_single_step, false, true);
+                        }
+                    };
+                    (immediate) => {
+                        if step.is_immediate() {
+                            hsh!([true, false]);
+                            hsh!(hash_single_step, true, false);
+                        }
+                    };
+                    ([$imm:expr, $last:expr]) => {
+                        hsh!(field, $imm, $last);
+                        hsh!(symbol, $imm, $last);
+                        hsh!(field & symbol, $imm, $last);
+                    };
+                    ($f:ident, $imm:expr, $last:expr) => {
+                        let mut hasher = hasher.clone();
+                        // hasher.1 += 1; // TODO intermediate hashing
+                        $f(query, id, $imm, $last, pred, &mut hasher.0);
+                        let mut id = id;
+                        id.inc();
+                        stack.push((hasher, id));
+                    };
+                }
+                hsh!();
+                let mut hasher = hasher.clone();
+                hash_single_step(query, id, false, false, pred, &mut hasher.0);
+                let mut id = id;
+                id.inc();
+                stack.push((hasher, id));
             }
-            hsh!();
-            hash_single_step(query, id, false, false, &mut hasher.0);
-            let mut id = id;
-            id.inc();
-            stack.push((hasher, id));
         }
         // self.matches_aux(stepid, stepid, query, hasher, &mut res);
         // TODO add eq impl to avoid collisions
@@ -441,21 +451,21 @@ impl PrecomputedPatterns {
                 }
                 if step.field != 0 {
                     let mut hasher = hasher.div();
-                    hash_single_step1(query, id, false, false, &mut hasher.0);
+                    hash_single_step1(query, id, false, false, true, &mut hasher.0);
                     let mut id = id;
                     id.inc();
                     self.matches_aux(stepid, id, query, hasher, res);
                 }
                 if step.symbol != Symbol::END {
                     let mut hasher = hasher.div();
-                    hash_single_step2(query, id, false, false, &mut hasher.0);
+                    hash_single_step2(query, id, false, false, true, &mut hasher.0);
                     let mut id = id;
                     id.inc();
                     self.matches_aux(stepid, id, query, hasher, res);
                 }
                 if step.symbol != Symbol::END {
                     let mut hasher = hasher.div();
-                    hash_single_step12(query, id, false, false, &mut hasher.0);
+                    hash_single_step12(query, id, false, false, true, &mut hasher.0);
                     let mut id = id;
                     id.inc();
                     self.matches_aux(stepid, id, query, hasher, res);
@@ -463,7 +473,7 @@ impl PrecomputedPatterns {
                 if step.is_immediate() {
                     todo!()
                 }
-                hash_single_step(query, id, false, false, &mut hasher.0);
+                hash_single_step(query, id, false, false, true, &mut hasher.0);
             }
             id.inc();
         }
@@ -476,6 +486,7 @@ fn hash_single_step(
     stepid: StepId,
     imm: bool,
     last: bool,
+    pred: bool,
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
@@ -494,7 +505,7 @@ fn hash_single_step(
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
     step.symbol.hash(hasher);
-    step.immediate_pred().hash(hasher);
+    if pred { step.immediate_pred() } else { None }.hash(hasher);
     step.is_named().hash(hasher);
 }
 
@@ -504,6 +515,7 @@ fn hash_single_step1(
     stepid: StepId,
     imm: bool,
     last: bool,
+    pred: bool,
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
@@ -521,7 +533,7 @@ fn hash_single_step1(
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
     step.symbol.hash(hasher);
-    step.immediate_pred().hash(hasher);
+    if pred { step.immediate_pred() } else { None }.hash(hasher);
     step.is_named().hash(hasher);
 }
 
@@ -531,6 +543,7 @@ fn hash_single_step2(
     stepid: StepId,
     imm: bool,
     last: bool,
+    pred: bool,
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
@@ -548,7 +561,7 @@ fn hash_single_step2(
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
     Symbol::END.hash(hasher);
-    step.immediate_pred().hash(hasher);
+    if pred { step.immediate_pred() } else { None }.hash(hasher);
     true.hash(hasher);
 }
 
@@ -558,6 +571,7 @@ fn hash_single_step12(
     stepid: StepId,
     imm: bool,
     last: bool,
+    pred: bool,
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
@@ -576,12 +590,20 @@ fn hash_single_step12(
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
     Symbol::END.hash(hasher);
-    step.immediate_pred().hash(hasher);
+    if pred { step.immediate_pred() } else { None }.hash(hasher);
     true.hash(hasher);
 }
 
+/// Sets `PatternEntry::precomputed` of the patterns that are not precomputed themselves.
+///
+/// Bit `k` means that the `k`th precomputed source (in the order of `precomputeds`) is included
+/// in the pattern. `k` is **not** a [`PatternId`]: predicate-only patterns also take ids,
+/// so ids of precomputed patterns are not contiguous in general.
 pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayStr) {
     query.used_precomputed = Precomps::MAX;
+    let ranks = query.precomputed_pattern_ids();
+    debug_assert_eq!(ranks.len(), precomputeds.len());
+    let rank_of = |pid: PatternId| ranks.iter().position(|x| *x == pid).unwrap();
     for i in query
         .enabled_pattern_map
         .iter()
@@ -650,10 +672,13 @@ pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayS
             .find(|x| x.pattern_index == patid)
         {
             assert_eq!(m_pat.precomputed, 0);
-            for r in &res {
-                let r = r.0.to_usize();
-                assert!(r < 16);
-                m_pat.precomputed |= 1 << r as Precomps;
+            for (pid, _) in &res {
+                let rank = rank_of(*pid);
+                assert!(
+                    rank < Precomps::BITS as usize,
+                    "too many precomputed patterns"
+                );
+                m_pat.precomputed |= 1 << rank as Precomps;
             }
             log::debug!(
                 "found subpatts [{:0>16b}] for pattern {}",
@@ -754,8 +779,7 @@ mod tests {
     }
 
     #[test_log::test]
-    #[ignore = "too much for now, lets first refactor the code"]
-    fn interleaved_predicates_are_not_handled_properly() {
+    fn interleaved_predicates_are_handled_properly() {
         let (precomp, rest) = split(
             &["(identifier) (#EQ? \"a\")", "(identifier)"],
             "(identifier) (#EQ? \"a\")",
@@ -764,6 +788,19 @@ mod tests {
         assert_eq!(bits(&precomp, 2), 0b0);
         assert_eq!(bits(&rest, 3), 0b11);
         assert_eq!(rest.used_precomputed, 0b11);
+    }
+
+    #[test]
+    fn precomputed_bits_are_ranks_not_pattern_ids() {
+        // pattern ids: 0 and 1 (predicate-only) for the first source, 2 for the second
+        let (precomp, rest) = split(
+            &["(identifier) (#EQ? \"a\")", "(string_literal)"],
+            "(string_literal)\n(identifier) (#EQ? \"a\")",
+        );
+        assert_eq!(precomp.used_precomputed, 0b11);
+        // pattern ids: 3 (string_literal), 4 (identifier), 5 (predicate-only)
+        assert_eq!(bits(&rest, 3), 0b10, "second precomputed source");
+        assert_eq!(bits(&rest, 4), 0b01, "first precomputed source");
     }
 
     #[test]

@@ -3,6 +3,7 @@ use std::ops::{Index, IndexMut};
 
 use num::ToPrimitive;
 
+use crate::Slice;
 use crate::{Capture, utils::SafeUpcast};
 
 // TODO use indexes on typed collections, it will for me to remove some casts and will help to normalize/generify indexes.
@@ -80,16 +81,21 @@ impl std::ops::SubAssign for StepId {
 
 impl std::fmt::Display for StepId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(f, "{}", self.0)
+        write!(f, "{}", self.0)
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Steps(Vec<crate::step::QueryStep>);
 impl Steps {
     pub(crate) fn contains(&self, step_index: StepId) -> bool {
         let step_index = step_index.0 as usize;
         step_index < self.0.len()
+    }
+    pub(crate) fn contains_slice(&self, slice: &Slice<StepId>) -> bool {
+        // `slice` is a itself a bound, so we cannot trivially check inclusion.
+        // Indeed, its end being equal to `self.0.len()` means elements of the slice are in the steps.
+        self.contains(slice.offset) && (slice.offset.0 + slice.length.0) as usize <= self.0.len()
     }
     pub(crate) fn iter(&self) -> impl Iterator<Item = &crate::step::QueryStep> {
         self.0.iter()

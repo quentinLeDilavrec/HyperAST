@@ -3,6 +3,8 @@ use std::hash::Hash;
 use std::hash::Hasher;
 use std::ops::Index;
 
+use tree_sitter::ffi::TSFieldId;
+
 use crate::PatternId;
 use crate::Precomps;
 use crate::Query;
@@ -16,6 +18,7 @@ impl Query {
         language: tree_sitter::Language,
         precomputeds: impl ArrayStr,
     ) -> Result<(Self, Self), tree_sitter::QueryError> {
+        // Build the combined source containing precomputed patterns followed by the main query
         let source = &(format!(
             "{}\n\n{}",
             precomputeds
@@ -25,65 +28,93 @@ impl Query {
             query
         ));
         log::trace!("parse query");
-        let query = Self::new(source, language)?;
+        let mut query = Self::new(source, language)?;
+        log::trace!("pattern_map: {:?}", &query.pattern_map);
 
+        // Prepare precomputed sub‑patterns
         log::trace!("prepare subqueries");
-        let mut precomputed_patterns = crate::subpatterns::PrecomputedPatterns::default();
-
-        for i in query
-            .enabled_pattern_map
-            .iter()
-            .copied()
-            .filter(|x| *x != u16::MAX)
-            .take(precomputeds.len())
-        {
-            let i = i as usize;
-            precomputed_patterns.add_precomputed_pattern(&query, PatternId::new(i));
-        }
-
-        precomputed_patterns.finish_preparation();
-
+        let precomputed_patterns = prepare_precomp(&query, &precomputeds);
         let max_sub_len = precomputed_patterns.max_sub_len;
-        let mut query = query;
         query.precomputed_patterns = Some(precomputed_patterns);
 
+        // Precomputed pattern IDs are recorded, but we do not set `precomputed` bits on the pattern entries themselves.
+        // The actual bitsets indicating which precomputed patterns are used by each pattern are populated later by `find_precomputed_uses`.
+
+        // Optionally run the sub‑pattern matcher if there are any steps to hash
         let precomp_len = precomputeds.len();
         if max_sub_len > 0 {
             log::trace!("started searching for subqueries");
             crate::subpatterns::find_precomputed_uses(&mut query, precomputeds);
             log::trace!("finished searching for subqueries");
         }
+
+        // Split the query into two: one containing only the precomputed patterns, the other the rest
+        // Capture the full list of pattern IDs before we start disabling anything.
+        let all_pattern_ids: Vec<PatternId> =
+            query.pattern_map.iter().map(|e| e.pattern_index).collect();
+        // `precomputed_ids` were collected when assigning bit masks above.
+        let precomputed_ids: Vec<PatternId> = {
+            let mut ids = Vec::new();
+            if let Some(pats) = &query.precomputed_patterns {
+                let mut seen: Vec<PatternId> = Vec::new();
+                for (_, pid) in pats.map.iter() {
+                    if !seen.contains(pid) {
+                        ids.push(*pid);
+                        seen.push(*pid);
+                    }
+                }
+            }
+            ids
+        };
+        // Build the precomputed‑only query by removing non‑precomputed patterns.
         let mut precomp = query.clone();
-        for i in precomp
-            .enabled_pattern_map
-            .iter()
-            .copied()
-            .filter(|x| *x != u16::MAX)
-            .skip(precomp_len)
-            .collect::<Vec<_>>()
-        {
-            let i = i as usize;
-            precomp.disable_pattern(PatternId::new(i));
+        for pid in &all_pattern_ids {
+            if !precomputed_ids.contains(pid) {
+                precomp.disable_pattern(*pid);
+            }
         }
+        // For the "rest" query we keep all pattern_map entries but disable the precomputed ones in the enabled map.
+        for pid in &precomputed_ids {
+            // Mirror the logic from Query::disable_pattern without removing the entry.
+            // Update wildcard_root_pattern_count if needed.
+            for (i, pattern) in query.pattern_map.iter().enumerate() {
+                if pattern.pattern_index == *pid && i < query.wildcard_root_pattern_count as usize {
+                    query.wildcard_root_pattern_count -= 1;
+                    break;
+                }
+            }
+            if query.enabled_pattern_map[pid.to_usize()] != u16::MAX {
+                query.enabled_pattern_count -= 1;
+                let old = query.enabled_pattern_map[pid.to_usize()];
+                query.enabled_pattern_map[pid.to_usize()] = u16::MAX;
+                for m in &mut query.enabled_pattern_map {
+                    if *m != u16::MAX && old < *m {
+                        *m -= 1;
+                    }
+                }
+            }
+        }
+        // Mark which precomputed patterns are used in the precomp query
         precomp.used_precomputed = (1 << precomp_len) - 1;
-        log::trace!("finished precomp building");
-
-        for i in query
-            .enabled_pattern_map
-            .iter()
-            .copied()
-            .filter(|x| *x != u16::MAX)
-            .take(precomp_len)
-            .collect::<Vec<_>>()
-        {
-            let i = i as usize;
-            query.disable_pattern(PatternId::new(i));
-        }
-
         log::trace!("finished query building");
-
         Ok((precomp, query))
     }
+}
+
+fn prepare_precomp(query: &Query, precomputeds: &impl ArrayStr) -> PrecomputedPatterns {
+    let mut precomputed_patterns = crate::subpatterns::PrecomputedPatterns::default();
+
+    let mut mapped_patts = (query.enabled_pattern_map.iter().copied())
+        .filter(|x| *x != u16::MAX)
+        .collect::<Vec<_>>();
+    mapped_patts.sort_by_key(|x| query.pattern_map[*x as usize].pattern_index.to_usize());
+    for i in mapped_patts.into_iter().take(precomputeds.len()) {
+        let pid = query.pattern_map[i as usize].pattern_index;
+        precomputed_patterns.add_precomputed_pattern(query, pid);
+    }
+
+    precomputed_patterns.finish_preparation();
+    precomputed_patterns
 }
 
 #[derive(Default, Debug, Clone)]
@@ -136,6 +167,15 @@ impl PrecomputedPatterns2 {
 #[derive(Clone)]
 struct IncHasher(std::hash::DefaultHasher, u16);
 
+impl Debug for IncHasher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("IncHasher")
+            .field(&format_args!("{:?}", self.0.finish()))
+            .field(&self.1)
+            .finish()
+    }
+}
+
 impl IncHasher {
     #[allow(dead_code)] // TODO fix the bug making it unusable
     fn maybe_inc<'a>(&'a mut self, inc_v: &mut Vec<u64>) -> &'a mut std::hash::DefaultHasher {
@@ -168,16 +208,13 @@ impl IncHasher {
 impl PrecomputedPatterns {
     const INTERM: u16 = 1; // TODO the other numbers do not always works, need some unit tests for a generic PrecomputedSlices
     pub(crate) fn add_precomputed_pattern(&mut self, query: &Query, patternid: PatternId) {
-        // dbg!(patternid);
         let pattern = &query.patterns[patternid];
         let stepid = pattern.steps.offset;
-        let endstepid = pattern.steps.offset + pattern.steps.length;
-        assert!(query.steps.contains(endstepid));
+        assert!(query.steps.contains_slice(&pattern.steps));
         let hasher = IncHasher(std::hash::DefaultHasher::new(), 0);
         let mut stack = vec![(hasher, stepid)];
         loop {
             let Some((mut hasher, id)) = stack.pop() else {
-                // dbg!(&self.intermediate_hashes);
                 return;
             };
             // TODO debug to enable skipping some intermediate hashing
@@ -188,6 +225,7 @@ impl PrecomputedPatterns {
             if step.done() {
                 // finish current
                 let k = hasher.0.finish();
+                log::trace!("{}:{} {:?}", file!(), line!(), (k, patternid, id));
                 self.map.push((k, patternid));
                 self.max_sub_len = self.max_sub_len.max(hasher.1);
                 continue;
@@ -200,7 +238,6 @@ impl PrecomputedPatterns {
             } else {
                 hash_single_step(query, id, false, false, &mut hasher.0);
                 hasher.1 += 1;
-                // dbg!(hasher.0.clone().finish());
             }
             let mut id = id;
             id.inc();
@@ -215,7 +252,7 @@ impl PrecomputedPatterns {
     }
 
     pub(crate) fn matches(&self, query: &Query, stepid: StepId) -> Vec<PatternId> {
-        log::debug!("matching subpatts for stepid {}", stepid);
+        log::trace!("matching subpatts starting at stepid {}", stepid);
         let mut res = vec![];
         let hasher = IncHasher(std::hash::DefaultHasher::new(), 0);
         let mut stack = vec![(hasher, stepid)];
@@ -232,7 +269,6 @@ impl PrecomputedPatterns {
             // hasher.1 % PrecomputedPatterns::INTERM == 0 &&
             if hasher.1 > 0 {
                 let hash = hasher.0.clone().finish();
-                // dbg!(&hash);
                 if self.intermediate_hashes.binary_search(&hash).is_err() {
                     continue;
                 }
@@ -310,7 +346,7 @@ impl PrecomputedPatterns {
                 };
                 ($f:ident, $imm:expr, $last:expr) => {
                     let mut hasher = hasher.clone();
-                    hasher.1 += 1;
+                    // hasher.1 += 1; // TODO intermediate hashing
                     $f(query, id, $imm, $last, &mut hasher.0);
                     let mut id = id;
                     id.inc();
@@ -360,12 +396,14 @@ impl PrecomputedPatterns {
             } else if step.done() {
                 // finished
                 let k = hasher.0.finish();
+                log::trace!("{}:{}: {:?}", file!(), line!(), (k, id));
                 let iter = self.map.iter().filter_map(|(h, p)| (k == *h).then_some(p));
                 res.extend(iter);
                 return;
             } else if id != stepid && step.depth <= query.steps[stepid].depth {
                 // should stop to avoid matching more than expected
                 let k = hasher.0.finish();
+                log::trace!("{}:{}: {:?}", file!(), line!(), (k, id));
                 let iter = self.map.iter().filter_map(|(h, p)| (k == *h).then_some(p));
                 res.extend(iter);
                 return;
@@ -426,6 +464,13 @@ fn hash_single_step(
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
+    log::trace!(
+        "hash_single_step {:?}: ({:?}/{:?}) {}",
+        step.field(),
+        step.supertype_symbol(),
+        step.symbol,
+        if step.is_named() { "named" } else { "" }
+    );
     step.is_dead_end().hash(hasher);
     if !imm { step.is_immediate() } else { false }.hash(hasher);
     step.is_pass_through().hash(hasher);
@@ -438,7 +483,7 @@ fn hash_single_step(
     step.is_named().hash(hasher);
 }
 
-// similar to `hash_single_step`, but ignore symbol
+// similar to `hash_single_step`, but ignore field
 fn hash_single_step1(
     query: &Query,
     stepid: StepId,
@@ -447,11 +492,17 @@ fn hash_single_step1(
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
+    log::trace!(
+        "hash_single_step1 ({:?}/{:?}) {}",
+        step.supertype_symbol(),
+        step.symbol,
+        if step.is_named() { "named" } else { "" }
+    );
     step.is_dead_end().hash(hasher);
     if !imm { step.is_immediate() } else { false }.hash(hasher);
     step.is_pass_through().hash(hasher);
     if !last { step.is_last_child() } else { false }.hash(hasher);
-    0u16.hash(hasher);
+    Option::<TSFieldId>::hash(&None, hasher);
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
     step.symbol.hash(hasher);
@@ -468,6 +519,12 @@ fn hash_single_step2(
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
+    log::trace!(
+        "hash_single_step2 {:?}: ({:?}/) {}",
+        step.field(),
+        step.supertype_symbol(),
+        if step.is_named() { "named" } else { "" }
+    );
     step.is_dead_end().hash(hasher);
     if !imm { step.is_immediate() } else { false }.hash(hasher);
     step.is_pass_through().hash(hasher);
@@ -475,7 +532,7 @@ fn hash_single_step2(
     step.field().hash(hasher);
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
-    0u16.hash(hasher);
+    Symbol::END.hash(hasher);
     step.immediate_pred().hash(hasher);
     true.hash(hasher);
 }
@@ -489,14 +546,21 @@ fn hash_single_step12(
     hasher: &mut std::hash::DefaultHasher,
 ) {
     let step = &query.steps[stepid];
+    log::trace!(
+        "hash_single_step12 {:?}: ({:?}/{:?}) {}",
+        step.field(),
+        step.supertype_symbol(),
+        step.symbol,
+        if step.is_named() { "named" } else { "" }
+    );
     step.is_dead_end().hash(hasher);
     if !imm { step.is_immediate() } else { false }.hash(hasher);
     step.is_pass_through().hash(hasher);
     if !last { step.is_last_child() } else { false }.hash(hasher);
-    0u16.hash(hasher);
+    Option::<TSFieldId>::hash(&None, hasher);
     step.normed_alternative_index(stepid).hash(hasher);
     step.supertype_symbol().hash(hasher);
-    0u16.hash(hasher);
+    Symbol::END.hash(hasher);
     step.immediate_pred().hash(hasher);
     true.hash(hasher);
 }
@@ -511,8 +575,8 @@ pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayS
         .skip(precomputeds.len())
     {
         let i = i as usize;
-        log::trace!("[{}:{}:{}] {}", file!(), line!(), column!(), i);
-        let patid = PatternId::new(i);
+        let patid = query.pattern_map[i].pattern_index;
+        log::trace!("{}:{} i:{} pid:{}", file!(), line!(), i, patid);
         let slice = &query.patterns[patid].steps;
         let mut j = slice.offset;
         let mut res = vec![];
@@ -640,38 +704,46 @@ mod tests {
         assert_eq!(rest.wildcard_root_pattern_count(), 1);
     }
 
-    #[test]
+    #[test_log::test]
     fn precomp_used_precomputed_is_always_the_full_mask() {
+        let (precomp, rest) = split(&["(identifier) @p"], "(class_declaration) @w");
         // `precomp` is built *from* the precomputed patterns, it always reports using all of
         // them regardless of whether `rest` actually contains a match for them.
-        let (precomp, rest) = split(&["(_) @p"], "(identifier) @a\n(_) @w");
         assert_eq!(precomp.used_precomputed, 0b1);
-        // `rest` here does NOT use the precomputed pattern in every remaining pattern
-        // (see `wildcard_root_precomputed_pattern_is_not_found_inside_a_sibling_symbol` below),
-        // so its `used_precomputed` is 0, unlike `precomp`'s.
-        assert_eq!(rest.used_precomputed, 0);
+        assert_eq!(rest.used_precomputed, 0b0);
     }
 
-    /// `PrecomputedPatterns::matches` tracks a hash-chain "depth" (`IncHasher.1`) to bound the
-    /// search, but increments it inconsistently: the "exact" search variant (reached via the
-    /// unconditional `hash_single_step` call at the end of the loop body) never increments it,
-    /// while every "relaxed" variant generated by the `hsh!()` macro (ignoring the field and/or
-    /// the symbol, used to search for a precomputed pattern that doesn't constrain them, e.g. a
-    /// wildcard root `(_)`) increments it once per step. For a precomputed pattern made of a
-    /// single step (`max_sub_len == 1`, as any single-node pattern like `(_) @p`), a relaxed
-    /// variant therefore always reaches the `hasher.1 >= self.max_sub_len` guard at the very
-    /// start of its next loop iteration and gets discarded with `continue`, before the lookup
-    /// that would otherwise find it (whether at a `step.done()` marker or at any `id != stepid`).
-    /// As a result, a wildcard-root precomputed pattern is never found included in a context
-    /// pattern whose matching step has a concrete symbol (or field), at any depth.
-    #[test]
-    #[ignore = "suspected bug: PrecomputedPatterns::matches increments its depth counter only \
-                for the relaxed (field/symbol-ignoring) search variants and not for the exact \
-                one, so relaxed variants for single-step precomputed patterns are always pruned \
-                by the `hasher.1 >= max_sub_len` guard before they can be looked up"]
-    fn wildcard_root_precomputed_pattern_is_not_found_inside_a_sibling_symbol() {
+    #[test_log::test]
+    fn wildcard_root_precomputed_pattern_is_found_inside_a_sibling_symbol() {
         let (_, rest) = split(&["(_) @p"], "(identifier) @a");
         assert_eq!(bits(&rest, 1), 0b1);
+    }
+
+    #[test_log::test]
+    fn predicates_are_handled_properly() {
+        let _ = Query::new(
+            "(identifier) (#EQ? \"a\")\n(identifier) (#EQ? \"a\")",
+            java(),
+        )
+        .unwrap();
+        let (precomp, rest) = split(&["(identifier) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")");
+        assert_eq!(bits(&precomp, 0), 0b0);
+        assert_eq!(bits(&rest, 2), 0b1);
+        let (precomp, rest) = split(&["(_) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")");
+        assert_eq!(bits(&precomp, 0), 0b0);
+        assert_eq!(bits(&rest, 2), 0b1);
+    }
+
+    #[test_log::test]
+    #[ignore = "too much for now, lets first refactor the code"]
+    fn interleaved_predicates_are_not_handled_properly() {
+        let (precomp, rest) = split(
+            &["(identifier) (#EQ? \"a\")", "(identifier)"],
+            "(identifier) (#EQ? \"a\")",
+        );
+        assert_eq!(bits(&precomp, 0), 0b0);
+        assert_eq!(bits(&precomp, 2), 0b0);
+        assert_eq!(bits(&rest, 2), 0b11);
     }
 
     #[test]
@@ -717,20 +789,11 @@ mod tests {
         assert_eq!(rest.used_precomputed, 0);
     }
 
-    /// `hash_single_step1`/`hash_single_step2`/`hash_single_step12` (used by `matches` to
-    /// search for an inclusion while ignoring the field and/or the symbol of a step) hash a
-    /// bare `0u16` for the ignored part(s), whereas `hash_single_step` (used to hash the
-    /// precomputed patterns themselves, and also as the default search variant) hashes
-    /// `step.field()`, which is `Option<TSFieldId>`. `0u16.hash(..)` and `None::<u16>.hash(..)`
-    /// are not the same bytes, so the "ignore the field" search variant can never match a
-    /// precomputed pattern that has no field constraint. As a result, a fieldless precomputed
-    /// pattern like `(identifier) @p` is never found inside a context where the matching step
-    /// has a field, e.g. `name: (identifier)`, even though it conceptually should be.
-    #[test]
-    #[ignore = "suspected bug: hash_single_step1/2/12 hash a raw 0u16 instead of \
-                Option::None for the ignored field/symbol, so it never matches the hash \
-                recorded by hash_single_step for a step without that field/symbol"]
-    fn fieldless_precomputed_pattern_is_not_found_inside_a_fielded_context() {
+    #[test_log::test]
+    fn fieldless_precomputed_pattern_is_found_inside_a_fielded_context() {
+        let (_, rest) = split(&["(identifier)"], "(class_declaration (identifier))");
+        assert_eq!(bits(&rest, 1), 0b1, "(identifier) contains it");
+
         let (_, rest) = split(
             &["(identifier) @p"],
             "(class_declaration name: (identifier) @c)",
@@ -756,14 +819,24 @@ mod tests {
         assert_eq!(rest.enabled_pattern_index(PatternId::new(2)), Some(0));
     }
 
-    #[test]
+    #[test_log::test]
     fn unrelated_precomputed_pattern_is_never_used() {
+        let _ = Query::new(
+            "(class_declaration name: (identifier) @c)\n(method_declaration) @p",
+            java(),
+        )
+        .unwrap();
+        let _ = Query::new(
+            "(method_declaration) @p\n(class_declaration name: (identifier) @c)",
+            java(),
+        )
+        .unwrap();
         let (_, rest) = split(
             &["(method_declaration) @p"],
             "(class_declaration name: (identifier) @c)",
         );
-        assert_eq!(bits(&rest, 1), 0);
-        assert_eq!(rest.used_precomputed, 0);
+        assert_eq!(bits(&rest, 0), 0b0);
+        assert_eq!(rest.used_precomputed, 0b0);
     }
 
     #[test]
@@ -776,7 +849,7 @@ mod tests {
         assert_eq!(rest.pattern_count(), 2);
     }
 
-    #[test]
+    #[test_log::test]
     fn multi_step_precomputed_pattern_is_found_in_a_larger_pattern() {
         let (_, rest) = split(
             &["(class_declaration name: (identifier) @p)"],

@@ -120,16 +120,13 @@ impl Clone for PerPattern<ImmediateTextPredicate> {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::enum_variant_names)]
 pub(crate) enum ImmediateTextPredicate<T = Box<str>> {
     EqString {
         str: T,
-        is_named: bool,
         is_positive: bool,
     },
     MatchString {
-        re: regex::bytes::Regex,
-    },
-    MatchStringUnamed {
         re: regex::bytes::Regex,
     },
     #[allow(dead_code)] // TODO
@@ -142,19 +139,14 @@ impl PartialEq for ImmediateTextPredicate {
             (
                 Self::EqString {
                     str: l_str,
-                    is_named: l_is_named,
                     is_positive: l_is_positive,
                 },
                 Self::EqString {
                     str: r_str,
-                    is_named: r_is_named,
                     is_positive: r_is_positive,
                 },
-            ) => l_str == r_str && l_is_named == r_is_named && l_is_positive == r_is_positive,
+            ) => l_str == r_str && l_is_positive == r_is_positive,
             (Self::MatchString { re: l_re }, Self::MatchString { re: r_re }) => {
-                l_re.as_str() == r_re.as_str()
-            }
-            (Self::MatchStringUnamed { re: l_re }, Self::MatchStringUnamed { re: r_re }) => {
                 l_re.as_str() == r_re.as_str()
             }
             (Self::AnyString(l0), Self::AnyString(r0)) => l0 == r0,

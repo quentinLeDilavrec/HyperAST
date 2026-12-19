@@ -30,14 +30,12 @@ impl QueryPattern {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.steps.length == StepId::new(1)
+        self.steps.length.0 == 1
     }
 }
 
 impl From<&crate::ffi_extra::QueryPattern> for QueryPattern {
     fn from(value: &crate::ffi_extra::QueryPattern) -> Self {
-        // let offset = indexed::StepId::new(value.offset as u16);
-        // let length = indexed::StepId::new(value.length as u16);
         let f = |x| indexed::StepId::new(x as u16);
         let g = |x| indexed::PredStepId::new(x as u16);
         Self {

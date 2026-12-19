@@ -495,11 +495,7 @@ where
                     // NOTE make 2 bitsets, one when predicate has been computed and one with the verdict
                     let pred = &self.query.immediate_predicates[pred_id as usize];
                     match pred {
-                        crate::predicate::ImmediateTextPredicate::EqString {
-                            str,
-                            is_named: _,
-                            is_positive,
-                        } => {
+                        crate::predicate::ImmediateTextPredicate::EqString { str, is_positive } => {
                             assert!(is_positive);
                             let current_node = &self.cursor.current_node();
                             let t = current_node.text(self.cursor.text_provider());
@@ -507,8 +503,7 @@ where
                                 node_does_match = false;
                             }
                         }
-                        crate::predicate::ImmediateTextPredicate::MatchString { re }
-                        | crate::predicate::ImmediateTextPredicate::MatchStringUnamed { re } => {
+                        crate::predicate::ImmediateTextPredicate::MatchString { re } => {
                             let current_node = &self.cursor.current_node();
                             let t = current_node.text(self.cursor.text_provider());
                             match t {

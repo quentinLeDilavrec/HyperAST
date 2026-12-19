@@ -59,7 +59,7 @@ pub struct Query {
     // capture_quantifiers: utils::Array<CaptureQuantifiers>,
     steps: indexed::Steps,
     pattern_map: Vec<pattern::PatternEntry>,
-    pattern_map2: Vec<pattern::PatternEntry>, // Note: unused for now, planed to use it for preprocessed queries but not sur in the end
+    pattern_map2: Vec<pattern::PatternEntry>, // Note: unused for now, planed to use it for preprocessed queries but not sure in the end
     // predicate_steps: utils::Array<ffi::TSQueryPredicateStep>,
     patterns: indexed::Patterns,
     step_offsets: Vec<step::StepOffset>,

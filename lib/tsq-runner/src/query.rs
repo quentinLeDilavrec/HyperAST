@@ -352,7 +352,13 @@ impl Query {
         let step_offsets = unsafe { &(*query).step_offsets }.into();
         let steps: indexed::Steps = unsafe { &(*query).steps }.into();
         let patterns: indexed::Patterns = unsafe { &(*query).patterns }.into();
-        let pattern_map: Vec<PatternEntry> = unsafe { &(*query).pattern_map }.into();
+        let mut pattern_map: Vec<PatternEntry> = unsafe { &(*query).pattern_map }.into();
+        // remove empty patterns from pattern_map, they should never be matched by themselves
+        for i in (0..pattern_map.len()).rev() {
+            if steps[pattern_map[i].step_index].done() {
+                pattern_map.remove(i);
+            }
+        }
         #[allow(clippy::if_same_then_else)] // all branches currently discard the entry
         let pattern_map2 = pattern_map
             .iter()
@@ -383,7 +389,12 @@ impl Query {
                 enabled_pattern_map.push(u16::MAX);
                 continue;
             }
-            enabled_pattern_map.push(enabled_pattern_count);
+            enabled_pattern_map.push(
+                pattern_map
+                    .iter()
+                    .position(|x| x.pattern_index == i)
+                    .expect("otherwise put u16::MAX?") as u16,
+            );
             enabled_pattern_count += 1;
         }
         let mut query = Query {
@@ -630,10 +641,13 @@ impl Query {
             }
         }
         if self.enabled_pattern_map[pattern_index.to_usize()] != u16::MAX {
+            log::trace!("{:?}", self.enabled_pattern_map);
             self.enabled_pattern_count -= 1;
+            let old = self.enabled_pattern_map[pattern_index.to_usize()];
             self.enabled_pattern_map[pattern_index.to_usize()] = u16::MAX;
-            for m in &mut self.enabled_pattern_map[pattern_index.to_usize()..] {
-                if *m != u16::MAX {
+            for m in &mut self.enabled_pattern_map {
+                if *m != u16::MAX && old < *m {
+                    assert_ne!(*m, 0, "{:?}", pattern_index);
                     *m -= 1;
                 }
             }

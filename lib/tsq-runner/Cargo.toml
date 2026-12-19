@@ -24,6 +24,7 @@ tree-sitter-java = { git = "https://github.com/quentinLeDilavrec/tree-sitter-jav
 tree-sitter-query = { git = "https://github.com/tree-sitter-grammars/tree-sitter-query", rev = "d25e8d183f319497b8b22a2a1585975b020da722", version = "0.3.0" }
 libtest-mimic = "0.8.2"
 pretty_assertions = "1.4.1"
+test-log = "0.2"
 
 [[test]]
 name = "query_compilation"

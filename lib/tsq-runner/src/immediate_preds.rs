@@ -137,26 +137,15 @@ pub(crate) fn compute_immediate_preds(
             let s = &unsafe { &(*query).steps }[so2.step_index as usize];
             assert_eq!(immediate_matches_calls[aaa].0, &format!("{}?", op));
             let value = if op == "EQ" || op == "NOT-EQ" {
-                // dbg!(immediate_matches_calls[aaa].1.clone());
                 crate::predicate::ImmediateTextPredicate::EqString {
-                    is_named: s.is_named(),
                     str: immediate_matches_calls[aaa].1.clone().into(),
                     is_positive: op == "EQ",
                 }
             } else if op == "MATCH" {
                 let regex = &immediate_matches_calls[aaa].1;
-                if s.is_named() {
-                    crate::predicate::ImmediateTextPredicate::MatchString {
-                        re: regex::bytes::Regex::new(regex).map_err(|_| {
-                            predicate_error(row, format!("Invalid regex '{regex}'"))
-                        })?,
-                    }
-                } else {
-                    crate::predicate::ImmediateTextPredicate::MatchStringUnamed {
-                        re: regex::bytes::Regex::new(regex).map_err(|_| {
-                            predicate_error(row, format!("Invalid regex '{regex}'"))
-                        })?,
-                    }
+                crate::predicate::ImmediateTextPredicate::MatchString {
+                    re: regex::bytes::Regex::new(regex)
+                        .map_err(|_| predicate_error(row, format!("Invalid regex '{regex}'")))?,
                 }
             } else {
                 todo!("{}", op)

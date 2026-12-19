@@ -48,56 +48,38 @@ impl Query {
             log::trace!("finished searching for subqueries");
         }
 
-        // Split the query into two: one containing only the precomputed patterns, the other the rest
-        // Capture the full list of pattern IDs before we start disabling anything.
-        let all_pattern_ids: Vec<PatternId> =
-            query.pattern_map.iter().map(|e| e.pattern_index).collect();
-        // `precomputed_ids` were collected when assigning bit masks above.
-        let precomputed_ids: Vec<PatternId> = {
-            let mut ids = Vec::new();
-            if let Some(pats) = &query.precomputed_patterns {
-                let mut seen: Vec<PatternId> = Vec::new();
-                for (_, pid) in pats.map.iter() {
-                    if !seen.contains(pid) {
-                        ids.push(*pid);
-                        seen.push(*pid);
-                    }
-                }
-            }
-            ids
-        };
-        // Build the precomputed‑only query by removing non‑precomputed patterns.
+        // Split the query into two: one containing only the precomputed patterns, the other the rest.
+        let precomputed_ids = query.precomputed_pattern_ids();
         let mut precomp = query.clone();
-        for pid in &all_pattern_ids {
-            if !precomputed_ids.contains(pid) {
-                precomp.disable_pattern(*pid);
-            }
+        let others = (query.pattern_map.iter())
+            .map(|e| e.pattern_index)
+            .filter(|pid| !precomputed_ids.contains(pid))
+            .collect::<Vec<_>>();
+        for pid in others {
+            precomp.disable_pattern(pid);
         }
-        // For the "rest" query we keep all pattern_map entries but disable the precomputed ones in the enabled map.
-        for pid in &precomputed_ids {
-            // Mirror the logic from Query::disable_pattern without removing the entry.
-            // Update wildcard_root_pattern_count if needed.
-            for (i, pattern) in query.pattern_map.iter().enumerate() {
-                if pattern.pattern_index == *pid && i < query.wildcard_root_pattern_count as usize {
-                    query.wildcard_root_pattern_count -= 1;
-                    break;
-                }
-            }
-            if query.enabled_pattern_map[pid.to_usize()] != u16::MAX {
-                query.enabled_pattern_count -= 1;
-                let old = query.enabled_pattern_map[pid.to_usize()];
-                query.enabled_pattern_map[pid.to_usize()] = u16::MAX;
-                for m in &mut query.enabled_pattern_map {
-                    if *m != u16::MAX && old < *m {
-                        *m -= 1;
-                    }
-                }
-            }
+        for pid in precomputed_ids {
+            query.disable_pattern(pid);
         }
         // Mark which precomputed patterns are used in the precomp query
         precomp.used_precomputed = (1 << precomp_len) - 1;
         log::trace!("finished query building");
+        debug_assert_eq!(precomp.check_invariants(), Ok(()));
+        debug_assert_eq!(query.check_invariants(), Ok(()));
         Ok((precomp, query))
+    }
+}
+
+impl Query {
+    /// Ids of the patterns registered as precomputed, in registration order.
+    fn precomputed_pattern_ids(&self) -> Vec<PatternId> {
+        let mut ids = Vec::new();
+        for (_, pid) in self.precomputed_patterns.iter().flat_map(|p| p.map.iter()) {
+            if !ids.contains(pid) {
+                ids.push(*pid);
+            }
+        }
+        ids
     }
 }
 
@@ -835,7 +817,8 @@ mod tests {
             &["(method_declaration) @p"],
             "(class_declaration name: (identifier) @c)",
         );
-        assert_eq!(bits(&rest, 0), 0b0);
+        // pattern 0 is the precomputed one, it is not part of `rest`
+        assert_eq!(bits(&rest, 1), 0b0);
         assert_eq!(rest.used_precomputed, 0b0);
     }
 

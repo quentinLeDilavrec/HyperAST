@@ -613,6 +613,81 @@ impl Query {
 }
 
 impl Query {
+    /// Checks the invariants tying together `pattern_map`, `enabled_pattern_map`,
+    /// `enabled_pattern_count` and `wildcard_root_pattern_count`:
+    ///
+    /// - `enabled_pattern_map` has one slot per pattern, `u16::MAX` meaning disabled,
+    ///   the other slots are the *position* of the pattern in `pattern_map`;
+    /// - `pattern_map` contains exactly the enabled patterns, each once, none of them empty;
+    /// - `enabled_pattern_count` is the number of enabled patterns;
+    /// - the first `wildcard_root_pattern_count` entries of `pattern_map` are exactly the
+    ///   wildcard rooted patterns.
+    pub(crate) fn check_invariants(&self) -> Result<(), String> {
+        let is_wild =
+            |e: &PatternEntry| self.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL;
+        let enabled = self.enabled_pattern_count as usize;
+        if self.enabled_pattern_map.len() != self.patterns.len() {
+            return Err(format!(
+                "enabled_pattern_map has {} slots for {} patterns",
+                self.enabled_pattern_map.len(),
+                self.patterns.len()
+            ));
+        }
+        let n_enabled_slots = (self.enabled_pattern_map.iter())
+            .filter(|m| **m != u16::MAX)
+            .count();
+        if n_enabled_slots != enabled {
+            return Err(format!(
+                "enabled_pattern_count is {enabled} but {n_enabled_slots} patterns are enabled"
+            ));
+        }
+        if self.pattern_map.len() != enabled {
+            return Err(format!(
+                "pattern_map has {} entries for {enabled} enabled patterns",
+                self.pattern_map.len()
+            ));
+        }
+        for (pid, m) in self.enabled_pattern_map.iter().enumerate() {
+            if *m == u16::MAX {
+                continue;
+            }
+            match self.pattern_map.get(*m as usize) {
+                Some(e) if e.pattern_index.to_usize() == pid => (),
+                Some(e) => {
+                    return Err(format!(
+                        "enabled_pattern_map[{pid}] = {m} but pattern_map[{m}] is pattern {}",
+                        e.pattern_index.to_usize()
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "enabled_pattern_map[{pid}] = {m} is out of pattern_map"
+                    ));
+                }
+            }
+        }
+        for (i, e) in self.pattern_map.iter().enumerate() {
+            if self.steps[e.step_index].done() {
+                return Err(format!("pattern_map[{i}] is an empty pattern"));
+            }
+        }
+        let wild = self.wildcard_root_pattern_count as usize;
+        if wild > enabled {
+            return Err(format!(
+                "wildcard_root_pattern_count {wild} > enabled_pattern_count {enabled}"
+            ));
+        }
+        for (i, e) in self.pattern_map.iter().enumerate() {
+            if is_wild(e) != (i < wild) {
+                return Err(format!(
+                    "pattern_map[{i}] wildcard rooted: {}, but wildcard_root_pattern_count is {wild}",
+                    is_wild(e)
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Disables a pattern, it won't match anymore.
     ///
     /// The pattern still counts in [`Query::pattern_count`] and keeps its [`PatternId`],
@@ -1192,6 +1267,80 @@ mod tests {
         assert_eq!(rest.enabled_pattern_index(PatternId::new(1)), Some(0));
         assert_eq!(rest.enabled_pattern_index(PatternId::new(2)), Some(1));
         assert_eq!(rest.used_precomputed, 0);
+    }
+
+    const INVARIANT_SOURCES: &[&str] = &[
+        MULTI,
+        WILD,
+        "(identifier) (#EQ? \"a\")\n",
+        "(_) (#EQ? \"a\")\n(identifier) (#EQ? \"a\")\n(_)\n",
+        "(string_literal)\n(_)\n(identifier) (#EQ? \"a\")\n(_) (#EQ? \"b\")\n",
+    ];
+
+    #[track_caller]
+    fn assert_invariants(q: &Query, ctx: &str) {
+        if let Err(e) = q.check_invariants() {
+            panic!("{ctx}: {e}\n{q:?}");
+        }
+    }
+
+    #[test]
+    fn new_satisfies_invariants() {
+        for src in INVARIANT_SOURCES {
+            assert_invariants(&query(src), src);
+        }
+    }
+
+    #[test]
+    fn disable_pattern_keeps_invariants() {
+        for src in INVARIANT_SOURCES {
+            let n = query(src).pattern_count();
+            // every subset of disabled patterns would be overkill, try every prefix order
+            for start in 0..n {
+                let mut q = query(src);
+                for k in 0..n {
+                    q.disable_pattern(PatternId::new((start + k) % n));
+                    assert_invariants(&q, &format!("{src:?} start {start} after {k}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_one_pattern_enabled_keeps_invariants() {
+        for src in INVARIANT_SOURCES {
+            let n = query(src).enabled_pattern_count();
+            for i in 0..n as u16 {
+                let q = query(src).with_one_pattern_enabled(i).ok().unwrap();
+                assert_invariants(&q, &format!("{src:?} i {i}"));
+            }
+        }
+    }
+
+    #[test]
+    fn with_precomputed_keeps_invariants() {
+        for (pre, src) in [
+            (
+                &["(identifier) @p"][..],
+                "(class_declaration (identifier) @c)",
+            ),
+            (&["(_) @p"], "(identifier) @a\n(_) @w"),
+            (
+                &["(_) @p", "(identifier) @q"],
+                "(string_literal) @a\n(_) @w",
+            ),
+            (
+                &["(identifier) @p", "(_) @q"],
+                "(_) @w\n(string_literal) @a",
+            ),
+            (&["(identifier) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")"),
+            (&["(_) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")\n(_)"),
+            (&[], "(identifier) @a"),
+        ] {
+            let (precomp, rest) = Query::with_precomputed(src, java(), pre).unwrap();
+            assert_invariants(&precomp, &format!("precomp {pre:?} {src:?}"));
+            assert_invariants(&rest, &format!("rest {pre:?} {src:?}"));
+        }
     }
 
     #[test]

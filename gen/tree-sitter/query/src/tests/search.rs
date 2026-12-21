@@ -6,6 +6,7 @@ use hyperast::position::{TreePath, structural_pos::CursorHead};
 use hyperast::store::defaults::NodeIdentifier;
 
 use hyperast_gen_ts_cpp::iter::IterAll as CppIter;
+use hyperast_tsquery::MappedPatternId;
 
 const Q0: &str =
     r#"(binary_expression (_expression (number_literal)) "+" (_expression (number_literal)))"#; // TODO make _expression optional
@@ -146,7 +147,7 @@ fn test_new_matcher_for_xml_element() -> Result<(), Box<dyn std::error::Error>> 
     for m in qcursor {
         let pid = m.pattern_index;
         let i = qqq.enabled_pattern_index(pid).unwrap();
-        assert_eq!(i, 0);
+        assert_eq!(i.to_usize(), 0);
         dbg!(pid, i);
         let mut root_cap = m.nodes_for_capture_index(root_cap);
         let root_cap = root_cap.next().unwrap().pos.node();
@@ -176,7 +177,7 @@ fn test_new_matcher_for_xml_eq() -> Result<(), Box<dyn std::error::Error>> {
     for m in qcursor {
         let pid = m.pattern_index;
         let i = qqq.enabled_pattern_index(pid).unwrap();
-        assert_eq!(i, 0);
+        assert_eq!(i.to_usize(), 0);
         dbg!(pid, i);
         let mut root_cap = m.nodes_for_capture_index(root_cap);
         let root_cap = root_cap.next().unwrap().pos.node();
@@ -207,7 +208,7 @@ fn test_new_matcher_for_xml_pos_eq() -> Result<(), Box<dyn std::error::Error>> {
     for m in qcursor {
         let pid = m.pattern_index;
         let i = qqq.enabled_pattern_index(pid).unwrap();
-        assert_eq!(i, 0);
+        assert_eq!(i.to_usize(), 0);
         dbg!(pid, i);
         let mut root_cap = m.nodes_for_capture_index(root_cap);
         let root_cap = root_cap.next().unwrap().pos.node();
@@ -239,7 +240,7 @@ fn test_new_matcher_for_xml_proj_artid() -> Result<(), Box<dyn std::error::Error
     for m in qcursor {
         let pid = m.pattern_index;
         let i = qqq.enabled_pattern_index(pid).unwrap();
-        assert_eq!(i, 0);
+        assert_eq!(i.to_usize(), 0);
         dbg!(pid, i);
         let mut root_cap = m.nodes_for_capture_index(root_cap);
         let root_cap = root_cap.next().unwrap().pos.node();
@@ -271,7 +272,7 @@ fn test_new_matcher_for_xml_deps_artid() -> Result<(), Box<dyn std::error::Error
     for m in qcursor {
         let pid = m.pattern_index;
         let i = qqq.enabled_pattern_index(pid).unwrap();
-        assert_eq!(i, 0);
+        assert_eq!(i.to_usize(), 0);
         dbg!(pid, i);
         let mut root_cap = m.nodes_for_capture_index(root_cap);
         let root_cap = root_cap.next().unwrap().pos.node();

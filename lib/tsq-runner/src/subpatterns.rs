@@ -130,11 +130,11 @@ fn prepare_precomp(query: &Query, precomputeds: &impl ArrayStr) -> PrecomputedPa
     let mut precomputed_patterns = crate::subpatterns::PrecomputedPatterns::default();
 
     let mut mapped_patts = (query.enabled_pattern_map.iter().copied())
-        .filter(|x| *x != u16::MAX)
+        .filter(|x| x.present())
         .collect::<Vec<_>>();
-    mapped_patts.sort_by_key(|x| query.pattern_map[*x as usize].pattern_index.to_usize());
+    mapped_patts.sort_by_key(|x| query.pattern_map[*x].pattern_index.to_usize());
     for i in mapped_patts.into_iter().take(precomputeds.len()) {
-        let pid = query.pattern_map[i as usize].pattern_index;
+        let pid = query.pattern_map[i].pattern_index;
         precomputed_patterns.add_precomputed_pattern(query, pid);
     }
 
@@ -628,12 +628,11 @@ pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayS
         .enabled_pattern_map
         .iter()
         .copied()
-        .filter(|x| *x != u16::MAX)
+        .filter(|x| x.present())
         .skip(precomputeds.len())
     {
-        let i = i as usize;
         let patid = query.pattern_map[i].pattern_index;
-        log::trace!("{}:{} i:{} pid:{}", file!(), line!(), i, patid);
+        log::trace!("{}:{} i:{:?} pid:{}", file!(), line!(), i, patid);
         let slice = &query.patterns[patid].steps;
         let mut j = slice.offset;
         let mut res = vec![];
@@ -701,7 +700,7 @@ pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayS
                 m_pat.precomputed |= 1 << rank as Precomps;
             }
             log::debug!(
-                "found subpatts [{:0>16b}] for pattern {}",
+                "found subpatts [{:0>16b}] for pattern {:?}",
                 m_pat.precomputed,
                 i
             );
@@ -712,6 +711,8 @@ pub(crate) fn find_precomputed_uses(query: &mut Query, precomputeds: impl ArrayS
 
 #[cfg(test)]
 mod tests {
+    use crate::indexed::MappedPatternId;
+
     use super::*;
 
     fn java() -> tree_sitter::Language {
@@ -820,8 +821,14 @@ mod tests {
         );
         // pattern ids: 0 (string_literal), 1 (identifier), 2 (predicate-only), then the query
         let pid = PatternId::new;
-        assert_eq!(precomp.enabled_pattern_index(pid(1)), Some(0));
-        assert_eq!(precomp.enabled_pattern_index(pid(0)), Some(1));
+        assert_eq!(
+            precomp.enabled_pattern_index(pid(1)),
+            Some(MappedPatternId(0))
+        );
+        assert_eq!(
+            precomp.enabled_pattern_index(pid(0)),
+            Some(MappedPatternId(1))
+        );
         assert_eq!(bits(&rest, 4), 0b01, "identifier, rank 0");
         assert_eq!(bits(&rest, 3), 0b10, "string_literal, rank 1");
     }
@@ -902,14 +909,23 @@ mod tests {
         );
         assert_eq!(precomp.pattern_count(), 3);
         assert_eq!(precomp.enabled_pattern_count(), 2);
-        assert_eq!(precomp.enabled_pattern_index(PatternId::new(0)), Some(0));
-        assert_eq!(precomp.enabled_pattern_index(PatternId::new(1)), Some(1));
+        assert_eq!(
+            precomp.enabled_pattern_index(PatternId::new(0)),
+            Some(MappedPatternId(0))
+        );
+        assert_eq!(
+            precomp.enabled_pattern_index(PatternId::new(1)),
+            Some(MappedPatternId(1))
+        );
         assert_eq!(precomp.enabled_pattern_index(PatternId::new(2)), None);
         assert_eq!(precomp.used_precomputed, 0b11);
 
         assert_eq!(rest.pattern_count(), 3);
         assert_eq!(rest.enabled_pattern_count(), 1);
-        assert_eq!(rest.enabled_pattern_index(PatternId::new(2)), Some(0));
+        assert_eq!(
+            rest.enabled_pattern_index(PatternId::new(2)),
+            Some(MappedPatternId(0))
+        );
     }
 
     #[test_log::test]
@@ -1057,5 +1073,38 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(err.kind, tree_sitter::QueryErrorKind::Syntax);
+    }
+
+    #[track_caller]
+    fn assert_invariants(q: &Query, ctx: &str) {
+        if let Err(e) = q.check_invariants() {
+            panic!("{ctx}: {e}\n{q:?}");
+        }
+    }
+
+    #[test]
+    fn with_precomputed_keeps_invariants() {
+        for (pre, src) in [
+            (
+                &["(identifier) @p"][..],
+                "(class_declaration (identifier) @c)",
+            ),
+            (&["(_) @p"], "(identifier) @a\n(_) @w"),
+            (
+                &["(_) @p", "(identifier) @q"],
+                "(string_literal) @a\n(_) @w",
+            ),
+            (
+                &["(identifier) @p", "(_) @q"],
+                "(_) @w\n(string_literal) @a",
+            ),
+            (&["(identifier) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")"),
+            (&["(_) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")\n(_)"),
+            (&[], "(identifier) @a"),
+        ] {
+            let (precomp, rest) = Query::with_precomputed(src, java(), pre).unwrap();
+            assert_invariants(&precomp, &format!("precomp {pre:?} {src:?}"));
+            assert_invariants(&rest, &format!("rest {pre:?} {src:?}"));
+        }
     }
 }

@@ -216,7 +216,7 @@ fn cpp_top_includes_aux(
         dbg!();
         let pid = query.enabled_pattern_index(m.pattern_index).unwrap();
         dbg!(pid);
-        counts[pid as usize] += 1;
+        counts[pid.to_usize()] += 1;
         // for c in m.captures.iter() {
         //     use hyperast::position::structural_pos::CursorHead;
         //     let n = c.node;
@@ -301,7 +301,7 @@ fn python_aux(
         dbg!();
         let pid = query.enabled_pattern_index(m.pattern_index).unwrap();
         dbg!(pid);
-        counts[pid as usize] += 1;
+        counts[pid.to_usize()] += 1;
         // let cid = query.capture_index_for_name("a").unwrap();
         // for n in m.nodes_for_capture_index(cid) {
         //     use hyperast::position::structural_pos::CursorHead;

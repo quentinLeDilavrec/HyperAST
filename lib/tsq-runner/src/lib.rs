@@ -36,6 +36,7 @@ pub use tree_sitter::QueryErrorKind;
 pub(crate) use ts_private_bypass::*;
 
 pub use indexed::CaptureId;
+pub use indexed::MappedPatternId;
 pub use indexed::PatternId;
 pub use indexed::Symbol;
 
@@ -57,7 +58,7 @@ pub struct Query {
     // predicate_values: SymbolTable,
     // capture_quantifiers: utils::Array<CaptureQuantifiers>,
     steps: indexed::Steps,
-    pattern_map: Vec<pattern::PatternEntry>,
+    pattern_map: indexed::PatternMap,
     // predicate_steps: utils::Array<ffi::TSQueryPredicateStep>,
     patterns: indexed::Patterns,
     step_offsets: Vec<step::StepOffset>,
@@ -65,7 +66,7 @@ pub struct Query {
     // string_buffer: utils::Array<char>,
     // repeat_symbols_with_rootless_patterns: utils::Array<ffi::TSSymbol>,
     language: *const ffi::TSLanguage,
-    wildcard_root_pattern_count: u16,
+    wildcard_root_pattern_count: MappedPatternId,
 
     capture_names: Vec<&'static str>,
     capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
@@ -76,8 +77,9 @@ pub struct Query {
     immediate_predicates: Vec<predicate::ImmediateTextPredicate>,
     precomputed_patterns: Option<subpatterns::PrecomputedPatterns>,
     pub used_precomputed: Precomps,
-    pub enabled_pattern_map: Vec<u16>,
-    enabled_pattern_count: u16,
+    /// Maps [`PatternId`] (as offset) to [`MappedPatternId`].
+    pub enabled_pattern_map: Vec<MappedPatternId>,
+    enabled_pattern_count: MappedPatternId,
 }
 
 unsafe impl Send for Query {}
@@ -142,7 +144,7 @@ impl Query {
                 self.used_precomputed
             );
         } else {
-            for p in &self.pattern_map {
+            for p in self.pattern_map.iter() {
                 if p.pattern_index == PatternId::new(pattern_id) {
                     assert_eq!(p.precomputed.count_ones() as usize, precomp);
                 }
@@ -152,6 +154,10 @@ impl Query {
 
     pub fn capture_count(&self) -> usize {
         self.capture_names.len()
+    }
+
+    fn wildcard_root_pattern_mapped(&self) -> impl Iterator<Item = MappedPatternId> {
+        (0..self.wildcard_root_pattern_count.to_usize()).map(|i| MappedPatternId(i as u16))
     }
 }
 

@@ -66,7 +66,7 @@ fn aux(
     let mut matches = query.matches(cursor);
     while let Some(m) = matches.next() {
         let pid = query.enabled_pattern_index(m.pattern_index).unwrap();
-        counts[pid as usize] += 1;
+        counts[pid.to_usize()] += 1;
         // let cid = query.capture_index_for_name("a").unwrap();
         // for n in m.nodes_for_capture_index(cid) {
         //     use hyperast::position::structural_pos::CursorHead;

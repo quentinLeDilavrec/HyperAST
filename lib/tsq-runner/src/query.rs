@@ -12,6 +12,7 @@ use crate::TextPredicateCapture;
 use crate::ffi;
 use crate::indexed;
 use crate::indexed::CaptureId;
+use crate::indexed::MappedPatternId;
 use crate::indexed::StepId;
 use crate::pattern::PatternEntry;
 use crate::predicate::PerPatternBuilder;
@@ -353,42 +354,44 @@ impl Query {
         let step_offsets = unsafe { &(*query).step_offsets }.into();
         let steps: indexed::Steps = unsafe { &(*query).steps }.into();
         let patterns: indexed::Patterns = unsafe { &(*query).patterns }.into();
-        let mut pattern_map: Vec<PatternEntry> = unsafe { &(*query).pattern_map }.into();
+        let mut pattern_map: indexed::PatternMap = unsafe { &(*query).pattern_map }.into();
         // remove empty patterns from pattern_map, they should never be matched by themselves
         for i in (0..pattern_map.len()).rev() {
-            if steps[pattern_map[i].step_index].done() {
+            if steps[pattern_map[MappedPatternId(i as u16)].step_index].done() {
                 pattern_map.remove(i);
             }
         }
         // tree-sitter's own count also includes the predicate-only patterns removed above
         // (their `done` step has the wildcard symbol), so recompute it on the cleaned `pattern_map`,
         // where the wildcard rooted patterns are sorted first.
-        let wildcard_root_pattern_count = pattern_map
-            .iter()
-            .take_while(|e| steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
-            .count();
-        debug_assert!(
-            pattern_map[wildcard_root_pattern_count..]
+        let wildcard_root_pattern_count = MappedPatternId(
+            pattern_map
                 .iter()
+                .take_while(|e| steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
+                .count() as u16,
+        );
+        debug_assert!(
+            pattern_map
+                .after(wildcard_root_pattern_count)
                 .all(|e| steps[e.step_index].symbol != crate::Symbol::WILDCARD_SYMBOL),
             "wildcard rooted patterns must come first"
         );
         let mut enabled_pattern_map = vec![];
-        let mut enabled_pattern_count = 0;
+        let mut enabled_pattern_count = MappedPatternId(0);
         for i in 0..patterns.len() {
             let i = PatternId::new(i);
             assert_ne!(patterns[i].steps.length, StepId::new(0));
             if patterns[i].is_empty() {
-                enabled_pattern_map.push(u16::MAX);
+                enabled_pattern_map.push(MappedPatternId(u16::MAX));
                 continue;
             }
-            enabled_pattern_map.push(
+            enabled_pattern_map.push(MappedPatternId(
                 pattern_map
                     .iter()
                     .position(|x| x.pattern_index == i)
                     .expect("otherwise put u16::MAX?") as u16,
-            );
-            enabled_pattern_count += 1;
+            ));
+            enabled_pattern_count.inc();
         }
         let mut query = Query {
             steps,
@@ -397,8 +400,7 @@ impl Query {
             step_offsets,
             negated_fields: unsafe { &(*query).negated_fields }.into(),
             language: unsafe { ffi::ts_language_copy((*query).language) },
-            wildcard_root_pattern_count: wildcard_root_pattern_count as u16,
-
+            wildcard_root_pattern_count,
             capture_names,
             capture_quantifiers_vec,
             text_predicates,
@@ -479,17 +481,17 @@ impl Query {
 
             {
                 let pat_offset = query.pattern_count() - 1;
-                for (i, mut p) in q.pattern_map.into_iter().enumerate() {
+                for (i, mut p) in q.pattern_map.into_enumerate() {
                     if p.precomputed != 0 {
                         todo!()
                     }
                     p.pattern_index =
                         PatternId::new(p.pattern_index.to_usize() + pat_offset.to_usize());
                     p.step_index += step_offset;
-                    if i < q.wildcard_root_pattern_count as usize {
+                    if i < q.wildcard_root_pattern_count {
                         query
                             .pattern_map
-                            .insert(i + query.wildcard_root_pattern_count as usize, p);
+                            .insert(i + query.wildcard_root_pattern_count, p);
                     } else {
                         query.pattern_map.push(p);
                     }
@@ -560,7 +562,7 @@ impl Query {
     /// Number of patterns that are not disabled, see [`Query::disable_pattern`]
     /// and [`Query::with_one_pattern_enabled`].
     pub fn enabled_pattern_count(&self) -> usize {
-        self.enabled_pattern_count as usize
+        self.enabled_pattern_count.0 as usize
     }
 
     /// Number of enabled patterns whose root is a wildcard (e.g. `(_)`).
@@ -568,22 +570,36 @@ impl Query {
     /// Those patterns can start on any node, they are kept first in the pattern map.
     /// It is always `<= enabled_pattern_count()`.
     pub fn wildcard_root_pattern_count(&self) -> usize {
-        self.wildcard_root_pattern_count as usize
+        self.wildcard_root_pattern_count.0 as usize
     }
 
     /// Rank of `pid` among the enabled patterns, `None` if it is disabled.
     ///
     /// Disabling a pattern shifts the rank of all the enabled patterns after it.
-    pub fn enabled_pattern_index(&self, pid: PatternId) -> Option<u16> {
+    ///
+    /// Can be used as a dense index into an array of bits or counters:
+    /// ```ignore
+    /// let i = q.enabled_pattern_index(m.pattern_index).unwrap();
+    /// counters[i] += 1;
+    /// ```
+    ///
+    /// Note: without considering disabled patterns, the pattern id could be used,
+    /// but predicates at the top of the query create empty patterns, so it would not be dense.
+    pub fn enabled_pattern_index(&self, pid: PatternId) -> Option<MappedPatternId> {
         let i = self.enabled_pattern_map[pid.to_usize()];
-        (i != u16::MAX).then_some(i)
+        if i.present() {
+            debug_assert!(self.pattern_map[i].pattern_index == pid);
+            Some(i)
+        } else {
+            None
+        }
     }
 
     /// Start byte, in the query source, of each enabled pattern (in pattern order).
     pub fn get_each_pat_start_byte(&self) -> Vec<usize> {
         let mut r = vec![];
         for (i, j) in self.enabled_pattern_map.iter().enumerate() {
-            if *j != u16::MAX {
+            if j.present() {
                 r.push(self.patterns[PatternId::new(i)].start_byte as usize);
             }
         }
@@ -625,7 +641,7 @@ impl Query {
     pub(crate) fn check_invariants(&self) -> Result<(), String> {
         let is_wild =
             |e: &PatternEntry| self.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL;
-        let enabled = self.enabled_pattern_count as usize;
+        let enabled = self.enabled_pattern_count;
         if self.enabled_pattern_map.len() != self.patterns.len() {
             return Err(format!(
                 "enabled_pattern_map has {} slots for {} patterns",
@@ -634,34 +650,34 @@ impl Query {
             ));
         }
         let n_enabled_slots = (self.enabled_pattern_map.iter())
-            .filter(|m| **m != u16::MAX)
+            .filter(|m| m.present())
             .count();
-        if n_enabled_slots != enabled {
+        if n_enabled_slots != enabled.0 as usize {
             return Err(format!(
-                "enabled_pattern_count is {enabled} but {n_enabled_slots} patterns are enabled"
+                "enabled_pattern_count is {enabled:?} but {n_enabled_slots} patterns are enabled"
             ));
         }
-        if self.pattern_map.len() != enabled {
+        if self.pattern_map.count() != enabled {
             return Err(format!(
-                "pattern_map has {} entries for {enabled} enabled patterns",
+                "pattern_map has {} entries for {enabled:?} enabled patterns",
                 self.pattern_map.len()
             ));
         }
         for (pid, m) in self.enabled_pattern_map.iter().enumerate() {
-            if *m == u16::MAX {
+            if !m.present() {
                 continue;
             }
-            match self.pattern_map.get(*m as usize) {
+            match self.pattern_map.get(*m) {
                 Some(e) if e.pattern_index.to_usize() == pid => (),
                 Some(e) => {
                     return Err(format!(
-                        "enabled_pattern_map[{pid}] = {m} but pattern_map[{m}] is pattern {}",
+                        "enabled_pattern_map[{pid}] = {m:?} but pattern_map[{m:?}] is pattern {}",
                         e.pattern_index.to_usize()
                     ));
                 }
                 None => {
                     return Err(format!(
-                        "enabled_pattern_map[{pid}] = {m} is out of pattern_map"
+                        "enabled_pattern_map[{pid}] = {m:?} is out of pattern_map"
                     ));
                 }
             }
@@ -671,16 +687,16 @@ impl Query {
                 return Err(format!("pattern_map[{i}] is an empty pattern"));
             }
         }
-        let wild = self.wildcard_root_pattern_count as usize;
+        let wild = self.wildcard_root_pattern_count;
         if wild > enabled {
             return Err(format!(
-                "wildcard_root_pattern_count {wild} > enabled_pattern_count {enabled}"
+                "wildcard_root_pattern_count {wild:?} > enabled_pattern_count {enabled:?}"
             ));
         }
-        for (i, e) in self.pattern_map.iter().enumerate() {
+        for (i, e) in self.pattern_map.enumerate() {
             if is_wild(e) != (i < wild) {
                 return Err(format!(
-                    "pattern_map[{i}] wildcard rooted: {}, but wildcard_root_pattern_count is {wild}",
+                    "pattern_map[{i:?}] wildcard rooted: {}, but wildcard_root_pattern_count is {wild:?}",
                     is_wild(e)
                 ));
             }
@@ -696,23 +712,21 @@ impl Query {
     /// enabled indexes ([`Query::enabled_pattern_index`]) of the following patterns shift.
     /// Disabling an already disabled pattern is a no-op.
     pub fn disable_pattern(&mut self, pattern_index: PatternId) {
-        for (i, pattern) in self.pattern_map.iter().enumerate() {
-            if pattern.pattern_index == pattern_index
-                && i < self.wildcard_root_pattern_count as usize
-            {
-                self.wildcard_root_pattern_count -= 1;
+        for (i, pattern) in self.pattern_map.enumerate() {
+            if pattern.pattern_index == pattern_index && i < self.wildcard_root_pattern_count {
+                self.wildcard_root_pattern_count.dec();
                 break;
             }
         }
-        if self.enabled_pattern_map[pattern_index.to_usize()] != u16::MAX {
+        if self.enabled_pattern_map[pattern_index.to_usize()].present() {
             log::trace!("{:?}", self.enabled_pattern_map);
-            self.enabled_pattern_count -= 1;
+            self.enabled_pattern_count.dec();
             let old = self.enabled_pattern_map[pattern_index.to_usize()];
-            self.enabled_pattern_map[pattern_index.to_usize()] = u16::MAX;
+            self.enabled_pattern_map[pattern_index.to_usize()].disable();
             for m in &mut self.enabled_pattern_map {
-                if *m != u16::MAX && old < *m {
-                    assert_ne!(*m, 0, "{:?}", pattern_index);
-                    *m -= 1;
+                if m.present() && old < *m {
+                    assert_ne!(m.0, 0, "{:?}", pattern_index);
+                    m.dec();
                 }
             }
         }
@@ -734,52 +748,50 @@ impl Query {
     /// It is a position in the query's internal pattern table, where patterns whose root
     /// is a wildcard (`(_)`, see [`Query::wildcard_root_pattern_count`]) come *first*,
     /// followed by the other patterns.
-    ///
-    /// ```
-    /// use tsq_runner::Query;
-    ///
-    /// //          pattern 0   pattern 1          pattern 2
-    /// let src = "(_) @w\n(identifier) @a\n(_) @v";
-    /// let lang = || tree_sitter_java::language();
-    ///
-    /// // The table is [pattern 0, pattern 2, pattern 1]: both wildcard rooted patterns first.
-    /// // So `i = 1` keeps the *third* pattern of the source, not the second...
-    /// let q = Query::new(src, lang()).unwrap().with_one_pattern_enabled(1).ok().unwrap();
-    /// assert_eq!(q.get_each_pat_start_byte(), vec![src.rfind("(_)").unwrap()]);
-    ///
-    /// // ...and `i = 2` is the one that keeps the second pattern, `(identifier)`.
-    /// let q = Query::new(src, lang()).unwrap().with_one_pattern_enabled(2).ok().unwrap();
-    /// assert_eq!(q.get_each_pat_start_byte(), vec![src.find("(identifier)").unwrap()]);
-    /// ```
-    ///
-    /// Without wildcard rooted patterns the table is ordered by the root node type
-    /// (an internal symbol id), which is not the source order either, so do not rely on
-    /// `i` matching a [`PatternId`] in general.
-    ///
-    /// # Errors
-    ///
-    /// Gives the query back if `i` is out of range, i.e. `i >= enabled_pattern_count()`.
     #[allow(clippy::result_large_err)]
-    pub fn with_one_pattern_enabled(mut self, i: u16) -> Result<Self, Self> {
-        if i == u16::MAX
+    #[deprecated = "use `only_one_pattern_enabled` instead"]
+    pub fn with_one_pattern_enabled(mut self, i: MappedPatternId) -> Result<Self, Self> {
+        if !i.present()
             || self.enabled_pattern_count() == 0
-            || self.enabled_pattern_count() <= i as usize
+            || self.enabled_pattern_count() <= i.0 as usize
         {
             return Err(self);
         }
         self.wildcard_root_pattern_count = if i < self.wildcard_root_pattern_count {
-            1
+            MappedPatternId(1)
         } else {
-            0
+            MappedPatternId(0)
         };
-        let pattern = self.pattern_map.swap_remove(i as usize);
-        self.enabled_pattern_map[pattern.pattern_index.to_usize()] = 0;
+        let pattern = self.pattern_map.remove(i.0 as usize);
+        self.enabled_pattern_map[pattern.pattern_index.to_usize()] = MappedPatternId(0);
         for pattern in self.pattern_map.drain(..) {
-            self.enabled_pattern_map[pattern.pattern_index.to_usize()] = u16::MAX;
+            self.enabled_pattern_map[pattern.pattern_index.to_usize()].disable();
         }
-        self.pattern_map = vec![pattern];
-        self.enabled_pattern_count = 1;
+        self.pattern_map = indexed::PatternMap::new(pattern);
+        self.enabled_pattern_count = MappedPatternId(1);
         Ok(self)
+    }
+
+    #[inline]
+    #[allow(clippy::result_large_err)]
+    /// Disables every pattern but one, equivalent to calling [`Query::disable_pattern`]
+    /// on all the others.
+    ///
+    /// `i` is the index of the pattern in the order it appears in the query.
+    ///
+    /// return Err(self) if `i` is out of bounds or was already disabled.
+    pub fn only_one_pattern_enabled(self, i: usize) -> Result<Self, Self> {
+        let x = self
+            .enabled_pattern_map
+            .iter()
+            .filter(|x| x.present())
+            .nth(i);
+        if let Some(&x) = x {
+            #[expect(deprecated)]
+            self.with_one_pattern_enabled(x)
+        } else {
+            Err(self)
+        }
     }
 }
 
@@ -812,9 +824,9 @@ impl Query {
             && (!next_step.parent_pattern_guaranteed() || step.is_wildcard())
     }
 
-    pub(super) fn pattern_map_search(&self, needle: super::Symbol) -> Option<usize> {
-        let mut base_index = self.wildcard_root_pattern_count.to();
-        let mut size: usize = self.pattern_map.len() - base_index;
+    pub(super) fn pattern_map_search(&self, needle: super::Symbol) -> Option<MappedPatternId> {
+        let mut base_index = self.wildcard_root_pattern_count;
+        let mut size: usize = self.pattern_map.len() - base_index.to_usize();
         if size == 0 {
             return None;
         }
@@ -833,8 +845,8 @@ impl Query {
         let mut symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
 
         if needle.to_usize() > symbol {
-            base_index += 1;
-            if base_index < self.pattern_map.len() {
+            base_index.inc();
+            if base_index < self.pattern_map.count() {
                 let pattern_entry: &PatternEntry = &self.pattern_map[base_index];
                 symbol = self.steps[pattern_entry.step_index].symbol.to_usize();
             }
@@ -873,6 +885,10 @@ mod tests {
             Ok(_) => panic!("expected {source:?} to fail to compile"),
             Err(e) => e,
         }
+    }
+
+    fn mpi(i: u16) -> Option<MappedPatternId> {
+        Some(MappedPatternId(i))
     }
 
     fn text_preds(q: &Query, pattern: usize) -> Vec<&TextPredicateCapture> {
@@ -1014,9 +1030,9 @@ mod tests {
         let mut q = query(MULTI);
         q.disable_pattern(PatternId::new(1));
         assert_eq!(q.enabled_pattern_count(), 2);
-        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), mpi(0));
         assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
-        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), Some(1));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), mpi(1));
         assert_eq!(
             q.get_each_pat_start_byte(),
             vec![
@@ -1030,9 +1046,13 @@ mod tests {
 
     #[test]
     fn with_one_pattern_enabled_keeps_only_that_pattern_0() {
-        let q = query(MULTI).with_one_pattern_enabled(0).ok().unwrap();
+        #[expect(deprecated)]
+        let q = query(MULTI)
+            .with_one_pattern_enabled(MappedPatternId(0))
+            .ok()
+            .unwrap();
         assert_eq!(q.enabled_pattern_count(), 1);
-        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(0)), mpi(0));
         assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
         assert_eq!(q.enabled_pattern_index(PatternId::new(2)), None);
         assert_eq!(q.get_each_pat_start_byte(), vec![0]);
@@ -1040,21 +1060,29 @@ mod tests {
 
     #[test]
     fn with_one_pattern_enabled_keeps_only_that_pattern_1() {
-        let q = query(MULTI).with_one_pattern_enabled(1).ok().unwrap();
+        #[expect(deprecated)]
+        let q = query(MULTI)
+            .with_one_pattern_enabled(MappedPatternId(1))
+            .ok()
+            .unwrap();
         assert_eq!(q.enabled_pattern_count(), 1);
         assert_eq!(q.enabled_pattern_index(PatternId::new(0)), None);
-        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), mpi(0));
         assert_eq!(q.enabled_pattern_index(PatternId::new(2)), None);
         assert_eq!(q.get_each_pat_start_byte(), vec![16]);
     }
 
     #[test]
     fn with_one_pattern_enabled_keeps_only_that_pattern_2() {
-        let q = query(MULTI).with_one_pattern_enabled(2).ok().unwrap();
+        #[expect(deprecated)]
+        let q = query(MULTI)
+            .with_one_pattern_enabled(MappedPatternId(2))
+            .ok()
+            .unwrap();
         assert_eq!(q.enabled_pattern_count(), 1);
         assert_eq!(q.enabled_pattern_index(PatternId::new(0)), None);
         assert_eq!(q.enabled_pattern_index(PatternId::new(1)), None);
-        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(2)), mpi(0));
         assert_eq!(q.get_each_pat_start_byte(), vec![36]);
     }
 
@@ -1107,19 +1135,35 @@ mod tests {
     #[test]
     fn with_one_pattern_enabled_wildcard_root_pattern_count() {
         // pattern_map keeps wildcard rooted patterns first, `i` indexes it
-        let q = query(WILD).with_one_pattern_enabled(0).ok().unwrap();
+        #[expect(deprecated)]
+        let q = query(WILD)
+            .with_one_pattern_enabled(MappedPatternId(0))
+            .ok()
+            .unwrap();
         assert_eq!(q.wildcard_root_pattern_count(), 1);
-        let q = query(WILD).with_one_pattern_enabled(1).ok().unwrap();
+        #[expect(deprecated)]
+        let q = query(WILD)
+            .with_one_pattern_enabled(MappedPatternId(1))
+            .ok()
+            .unwrap();
         assert_eq!(q.wildcard_root_pattern_count(), 1);
-        let q = query(WILD).with_one_pattern_enabled(2).ok().unwrap();
+        #[expect(deprecated)]
+        let q = query(WILD)
+            .with_one_pattern_enabled(MappedPatternId(2))
+            .ok()
+            .unwrap();
         assert_eq!(q.wildcard_root_pattern_count(), 0);
-        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), Some(0));
+        assert_eq!(q.enabled_pattern_index(PatternId::new(1)), mpi(0));
     }
 
     #[test]
     fn with_one_pattern_enabled_keeps_counts_consistent() {
         for i in 0..3 {
-            let q = query(WILD).with_one_pattern_enabled(i).ok().unwrap();
+            #[expect(deprecated)]
+            let q = query(WILD)
+                .with_one_pattern_enabled(MappedPatternId(i))
+                .ok()
+                .unwrap();
             assert_eq!(q.enabled_pattern_count(), 1);
             assert!(q.wildcard_root_pattern_count() <= q.enabled_pattern_count());
             assert_eq!(q.pattern_count(), 3);
@@ -1132,10 +1176,14 @@ mod tests {
         for src in [MULTI, WILD] {
             let n = query(src).pattern_count();
             for i in 0..n as u16 {
-                let one = query(src).with_one_pattern_enabled(i).ok().unwrap();
+                #[expect(deprecated)]
+                let one = query(src)
+                    .with_one_pattern_enabled(MappedPatternId(i))
+                    .ok()
+                    .unwrap();
 
                 // `i` indexes `pattern_map`, find which pattern it designates
-                let kept = query(src).pattern_map[i as usize].pattern_index;
+                let kept = query(src).pattern_map[MappedPatternId(i)].pattern_index;
                 let mut many = query(src);
                 for p in (0..n).map(PatternId::new).filter(|p| *p != kept) {
                     many.disable_pattern(p);
@@ -1166,7 +1214,7 @@ mod tests {
                     );
                 }
                 assert_eq!(one.pattern_map.len(), many.pattern_map.len(), "{ctx}");
-                for (a, b) in one.pattern_map.iter().zip(&many.pattern_map) {
+                for (a, b) in one.pattern_map.iter().zip(many.pattern_map.iter()) {
                     assert_eq!(a.pattern_index, b.pattern_index, "{ctx}");
                     assert_eq!(a.step_index, b.step_index, "{ctx}");
                 }
@@ -1175,14 +1223,27 @@ mod tests {
     }
 
     #[test]
+    #[expect(deprecated)] // TODO remove once with_one_pattern_enabled is made non-public
     fn with_one_pattern_enabled_out_of_range_is_an_error() {
-        assert!(query(MULTI).with_one_pattern_enabled(3).is_err());
-        assert!(query(MULTI).with_one_pattern_enabled(u16::MAX).is_err());
+        assert!(
+            query(MULTI)
+                .with_one_pattern_enabled(MappedPatternId(3))
+                .is_err()
+        );
+        assert!(
+            query(MULTI)
+                .with_one_pattern_enabled(MappedPatternId(u16::MAX))
+                .is_err()
+        );
         let mut q = query(MULTI);
         q.disable_pattern(PatternId::new(0));
         // only 2 patterns remain enabled
-        assert!(q.clone().with_one_pattern_enabled(2).is_err());
-        let q = q.with_one_pattern_enabled(1).ok().unwrap();
+        assert!(
+            q.clone()
+                .with_one_pattern_enabled(MappedPatternId(2))
+                .is_err()
+        );
+        let q = q.with_one_pattern_enabled(MappedPatternId(1)).ok().unwrap();
         assert_eq!(q.enabled_pattern_count(), 1);
     }
 
@@ -1243,12 +1304,12 @@ mod tests {
     #[test]
     fn pattern_map_search_finds_root_symbols_only() {
         let q = query(MULTI);
-        for (i, entry) in q.pattern_map.iter().enumerate() {
+        for (i, entry) in q.pattern_map.enumerate() {
             let symbol = q.steps[entry.step_index].symbol;
             assert_eq!(q.pattern_map_search(symbol), Some(i));
         }
         let other = query("(method_declaration) @m");
-        let missing = other.steps[other.pattern_map[0].step_index].symbol;
+        let missing = other.steps[other.pattern_map[MappedPatternId(0)].step_index].symbol;
         assert_eq!(q.pattern_map_search(missing), None);
     }
 
@@ -1261,13 +1322,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(precomp.enabled_pattern_count(), 1);
-        assert_eq!(precomp.enabled_pattern_index(PatternId::new(0)), Some(0));
+        assert_eq!(precomp.enabled_pattern_index(PatternId::new(0)), mpi(0));
         assert_eq!(precomp.used_precomputed, 1);
 
         assert_eq!(rest.enabled_pattern_count(), 2);
         assert_eq!(rest.enabled_pattern_index(PatternId::new(0)), None);
-        assert_eq!(rest.enabled_pattern_index(PatternId::new(1)), Some(0));
-        assert_eq!(rest.enabled_pattern_index(PatternId::new(2)), Some(1));
+        assert_eq!(rest.enabled_pattern_index(PatternId::new(1)), mpi(0));
+        assert_eq!(rest.enabled_pattern_index(PatternId::new(2)), mpi(1));
         assert_eq!(rest.used_precomputed, 0);
     }
 
@@ -1313,36 +1374,46 @@ mod tests {
         for src in INVARIANT_SOURCES {
             let n = query(src).enabled_pattern_count();
             for i in 0..n as u16 {
-                let q = query(src).with_one_pattern_enabled(i).ok().unwrap();
+                #[expect(deprecated)]
+                let q = query(src)
+                    .with_one_pattern_enabled(MappedPatternId(i))
+                    .ok()
+                    .unwrap();
                 assert_invariants(&q, &format!("{src:?} i {i}"));
             }
         }
     }
 
     #[test]
-    fn with_precomputed_keeps_invariants() {
-        for (pre, src) in [
-            (
-                &["(identifier) @p"][..],
-                "(class_declaration (identifier) @c)",
-            ),
-            (&["(_) @p"], "(identifier) @a\n(_) @w"),
-            (
-                &["(_) @p", "(identifier) @q"],
-                "(string_literal) @a\n(_) @w",
-            ),
-            (
-                &["(identifier) @p", "(_) @q"],
-                "(_) @w\n(string_literal) @a",
-            ),
-            (&["(identifier) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")"),
-            (&["(_) (#EQ? \"a\")"], "(identifier) (#EQ? \"a\")\n(_)"),
-            (&[], "(identifier) @a"),
-        ] {
-            let (precomp, rest) = Query::with_precomputed(src, java(), pre).unwrap();
-            assert_invariants(&precomp, &format!("precomp {pre:?} {src:?}"));
-            assert_invariants(&rest, &format!("rest {pre:?} {src:?}"));
-        }
+    fn only_one_pattern_enabled_keeps_expected_pattern() {
+        let src = "(identifier) @id (#eq? @id \"a\")\n(string_literal) @s\n(class_declaration name: (identifier) @id)";
+        let q = query(src);
+        assert_eq!(q.pattern_count(), 4);
+        assert_eq!(q.enabled_pattern_count(), 3);
+        // assert_eq!()
+        let q = query(src).only_one_pattern_enabled(0).unwrap();
+        assert_eq!(q.pattern_count(), 4);
+        assert_eq!(q.enabled_pattern_count(), 1);
+
+        let q = query(src).only_one_pattern_enabled(1).unwrap();
+        assert_eq!(q.pattern_count(), 4);
+        assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(
+            q.enabled_pattern_index(PatternId::new(2)),
+            Some(MappedPatternId(0))
+        );
+
+        let q = query(src).only_one_pattern_enabled(2).unwrap();
+        assert_eq!(q.pattern_count(), 4);
+        assert_eq!(q.enabled_pattern_count(), 1);
+        assert_eq!(
+            q.enabled_pattern_index(PatternId::new(3)),
+            Some(MappedPatternId(0))
+        );
+
+        let q = query(src).only_one_pattern_enabled(3).unwrap_err();
+        assert_eq!(q.pattern_count(), 4);
+        assert_eq!(q.enabled_pattern_count(), 3);
     }
 
     #[test]

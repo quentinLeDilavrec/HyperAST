@@ -22,8 +22,7 @@ pub fn compute_formated_ranges(
 
         let position = &root.pos.make_file_line_range(root.stores);
         let value = format_pos_as_github_url(repo, oid, position);
-        // dbg!(&value);
-        result[i as usize].push(value);
+        result[i.to_usize()].push(value);
         assert!(roots.next().is_none());
     }
     result
@@ -125,7 +124,7 @@ pub fn compute_ranges(
         let root = roots.next().expect("a node captured by @root");
 
         let position = root.pos.make_file_line_range(root.stores);
-        result[i as usize].push(position);
+        result[i.to_usize()].push(position);
         assert!(roots.next().is_none());
     }
     result
@@ -160,7 +159,7 @@ pub fn compute_postions_with_context(
         let root = roots.next().expect("a node captured by @root");
 
         let position = root.pos.make_file_line_range(root.stores);
-        result[i as usize].push(PositionWithContext {
+        result[i.to_usize()].push(PositionWithContext {
             file: position.0,
             start: position.1,
             end: position.2,

@@ -324,8 +324,8 @@ where
 
             // Add new states for any patterns whose root node is a wildcard.
             if !node_is_error {
-                for i in 0..query.wildcard_root_pattern_count {
-                    let pattern = &query.pattern_map[i as usize];
+                for i in query.wildcard_root_pattern_mapped() {
+                    let pattern = &query.pattern_map[i];
 
                     // If this node matches the first step of the pattern, then add a new
                     // state at the start of this pattern.
@@ -378,8 +378,8 @@ where
                     }
 
                     // Advance to the next pattern whose root node matches this node.
-                    i += 1;
-                    if i == query.pattern_map.len() {
+                    i.inc();
+                    if i == query.pattern_map.count() {
                         break;
                     };
                     pattern = &query.pattern_map[i];

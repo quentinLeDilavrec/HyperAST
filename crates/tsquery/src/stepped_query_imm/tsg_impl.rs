@@ -119,7 +119,7 @@ where
     ) -> impl std::ops::Index<usize, Output = tree_sitter::CaptureQuantifier> {
         let index = (self.query.enabled_pattern_map)
             .iter()
-            .position(|x| *x as usize == index)
+            .position(|x| x.to_usize() == index)
             .unwrap();
         self.query.capture_quantifiers(index)
     }
@@ -488,7 +488,7 @@ where
     }
 
     fn pattern_index(&self) -> usize {
-        self.i as usize
+        self.i.to_usize()
     }
 
     fn syn_node_ref(&self, _node: &NNN<'_, '_, Self>) -> graph::SyntaxNodeRef {

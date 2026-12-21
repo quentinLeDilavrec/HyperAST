@@ -12,7 +12,7 @@ pub fn count_matches(
     for m in qcursor {
         let i = m.pattern_index;
         let i = query.enabled_pattern_index(i).unwrap();
-        result[i as usize] += 1;
+        result[i.to_usize()] += 1;
     }
     result
 }
@@ -36,7 +36,7 @@ pub fn output_positions(
         let root = roots.next().expect("a node captured by @root");
         let position = &root.pos.make_position(root.stores);
         let value = position.to_string();
-        result[i as usize].push(value);
+        result[i.to_usize()].push(value);
         assert!(roots.next().is_none());
     }
     result

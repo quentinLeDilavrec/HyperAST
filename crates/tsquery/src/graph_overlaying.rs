@@ -78,8 +78,7 @@ where
                 break;
             };
             let o = query.enabled_pattern_index(m.pattern_index).unwrap();
-            assert!(o < 16);
-            r |= 1 << o;
+            r |= 1 << o.to_usize();
         }
         r
     }

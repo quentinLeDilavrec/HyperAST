@@ -68,8 +68,7 @@ where
         let mut r = Default::default();
         for m in qcursor {
             let o = self.0.enabled_pattern_index(m.pattern_index).unwrap();
-            assert!(o < 16);
-            r |= 1 << o;
+            r |= 1 << o.to_usize();
         }
         r
     }

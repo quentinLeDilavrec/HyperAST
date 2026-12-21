@@ -5,7 +5,6 @@ use crate::Precomps;
 use crate::indexed;
 use crate::indexed::PredStepId;
 use crate::indexed::StepId;
-use crate::utils::Array;
 use crate::utils::SafeUpcast;
 
 #[derive(Clone, Debug)]
@@ -72,11 +71,5 @@ impl From<&crate::ffi_extra::TSPatternEntry> for PatternEntry {
             is_rooted: value.is_rooted,
             precomputed: Default::default(),
         }
-    }
-}
-
-impl From<&Array<crate::ffi_extra::TSPatternEntry>> for Vec<PatternEntry> {
-    fn from(val: &Array<crate::ffi_extra::TSPatternEntry>) -> Self {
-        val.iter().map(|x| x.into()).collect()
     }
 }

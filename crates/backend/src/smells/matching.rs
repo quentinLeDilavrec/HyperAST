@@ -65,7 +65,7 @@ pub(crate) fn matches_default<'a>(
     for m in qcursor {
         let i = m.pattern_index;
         let i = qqq.enabled_pattern_index(i).unwrap();
-        res[i as usize] += 1;
+        res[i.to_usize()] += 1;
     }
     Ok(res)
 }
@@ -100,7 +100,7 @@ pub(crate) fn matches_with_precomputeds<'a>(
     for m in qcursor {
         let i = m.pattern_index;
         let i = qqq.enabled_pattern_index(i).unwrap();
-        res[i as usize] += 1;
+        res[i.to_usize()] += 1;
     }
     Ok(res)
 }
@@ -128,7 +128,7 @@ pub(crate) fn matches_with_precomputed(
     for m in qcursor {
         let i = m.pattern_index;
         let i = qqq.enabled_pattern_index(i).unwrap();
-        assert_eq!(i, 0);
+        assert_eq!(i.to_usize(), 0);
         result.matches += 1;
     }
     Ok(())

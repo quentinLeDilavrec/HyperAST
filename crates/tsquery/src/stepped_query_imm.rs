@@ -11,6 +11,7 @@ use hyperast::types::WithRoles;
 use hyperast::types::{ETypeStore, NodeId};
 use hyperast::types::{HyperAST, HyperASTShared, LendT};
 use hyperast::types::{Role, RoleStore};
+use tsq_runner::MappedPatternId;
 
 use crate::{CaptureId, StatusLending, hyperast_cursor::NodeR};
 
@@ -316,7 +317,7 @@ pub struct MyQMatch<
     pub stores: HAST,
     pub b: &'cursor (),
     pub qm: crate::QueryMatch<Node<HAST, Acc, Idx, P, L>>,
-    pub i: u16,
+    pub i: MappedPatternId,
 }
 
 #[allow(dead_code)]

@@ -134,6 +134,7 @@ fn comment_lines_removed(src: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::indexed::MappedPatternId;
     use crate::predicate::ImmediateTextPredicate as P;
     use crate::{Query, QueryErrorKind, Symbol};
 
@@ -263,6 +264,10 @@ mod tests {
 
     const DISABLED: u16 = u16::MAX;
 
+    fn enabled_pattern_map(q: &Query) -> Vec<u16> {
+        q.enabled_pattern_map.iter().map(|e| e.0).collect()
+    }
+
     /// `pattern_index` of each `pattern_map` entry.
     fn pattern_ids(q: &Query) -> Vec<usize> {
         q.pattern_map
@@ -296,7 +301,7 @@ mod tests {
         assert_eq!(q.patterns.len(), 4);
         assert_eq!(pattern_ids(&q), [0, 2]);
         assert_eq!(root_steps(&q), [0, 3]);
-        assert_eq!(q.enabled_pattern_map, [0, DISABLED, 1, DISABLED]);
+        assert_eq!(enabled_pattern_map(&q), [0, DISABLED, 1, DISABLED]);
         assert_eq!(q.enabled_pattern_count(), 2);
         assert_eq!(imm_steps(&q), [0, 3]);
     }
@@ -306,7 +311,7 @@ mod tests {
         let q = query("(identifier)\n(identifier) (#EQ? \"a\")\n");
         assert_eq!(pattern_ids(&q), [0, 1]);
         assert_eq!(root_steps(&q), [0, 2]);
-        assert_eq!(q.enabled_pattern_map, [0, 1, DISABLED]);
+        assert_eq!(enabled_pattern_map(&q), [0, 1, DISABLED]);
         assert_eq!(imm_steps(&q), [2]);
     }
 
@@ -315,7 +320,7 @@ mod tests {
         let q = query("(identifier) (#EQ? \"a\")\n(identifier)\n");
         assert_eq!(pattern_ids(&q), [0, 2]);
         assert_eq!(root_steps(&q), [0, 3]);
-        assert_eq!(q.enabled_pattern_map, [0, DISABLED, 1]);
+        assert_eq!(enabled_pattern_map(&q), [0, DISABLED, 1]);
         assert_eq!(
             imm_steps(&q),
             [0],
@@ -332,12 +337,12 @@ mod tests {
         assert_eq!(root_steps(&q), [0, 5, 3]);
         // `enabled_pattern_map[pid]` is the position of `pid` in `pattern_map`,
         // i.e. not the rank among enabled patterns in pattern order
-        assert_eq!(q.enabled_pattern_map, [0, DISABLED, 2, 1, DISABLED]);
+        assert_eq!(enabled_pattern_map(&q), [0, DISABLED, 2, 1, DISABLED]);
         let pid = crate::PatternId::new;
-        assert_eq!(q.enabled_pattern_index(pid(0)), Some(0));
+        assert_eq!(q.enabled_pattern_index(pid(0)), Some(MappedPatternId(0)));
         assert_eq!(q.enabled_pattern_index(pid(1)), None);
-        assert_eq!(q.enabled_pattern_index(pid(2)), Some(2));
-        assert_eq!(q.enabled_pattern_index(pid(3)), Some(1));
+        assert_eq!(q.enabled_pattern_index(pid(2)), Some(MappedPatternId(2)));
+        assert_eq!(q.enabled_pattern_index(pid(3)), Some(MappedPatternId(1)));
         assert_eq!(q.enabled_pattern_index(pid(4)), None);
     }
 
@@ -371,7 +376,7 @@ mod tests {
         let q = query("(identifier) (#EQ? \"a\") (#EQ? \"b\")\n");
         assert_eq!(q.pattern_count(), 3);
         assert_eq!(pattern_ids(&q), [0]);
-        assert_eq!(q.enabled_pattern_map, [0, DISABLED, DISABLED]);
+        assert_eq!(enabled_pattern_map(&q), [0, DISABLED, DISABLED]);
         // both end up on the only real step
         assert_eq!(q.immediate_predicates.len(), 2);
         assert_eq!(imm_steps(&q), [0]);
@@ -405,7 +410,7 @@ mod tests {
         let q = query("(_) (#EQ? \"a\")\n");
         assert_eq!(q.pattern_count(), 2);
         assert_eq!(pattern_ids(&q), [0]);
-        assert_eq!(q.enabled_pattern_map, [0, DISABLED]);
+        assert_eq!(enabled_pattern_map(&q), [0, DISABLED]);
         assert!(is_wildcard(&q.steps[crate::indexed::StepId::new(0)]));
         assert_eq!(imm_steps(&q), [0]);
         assert_eq!(q.immediate_predicates.len(), 1);
@@ -416,7 +421,7 @@ mod tests {
         let q = query("(_) (#EQ? \"a\")\n(identifier) (#EQ? \"a\")\n");
         assert_eq!(pattern_ids(&q), [0, 2]);
         assert_eq!(root_steps(&q), [0, 3]);
-        assert_eq!(q.enabled_pattern_map, [0, DISABLED, 1, DISABLED]);
+        assert_eq!(enabled_pattern_map(&q), [0, DISABLED, 1, DISABLED]);
         assert_eq!(q.immediate_predicates.len(), 1);
         assert_eq!(imm_steps(&q), [0, 3]);
     }
@@ -552,12 +557,12 @@ mod tests {
             (0..N).map(|i| 2 * i).collect::<Vec<_>>()
         );
         assert_eq!(
-            query.enabled_pattern_index(query.pattern_map[0].pattern_index),
-            Some(0)
+            query.enabled_pattern_index(query.pattern_map[MappedPatternId(0)].pattern_index),
+            Some(MappedPatternId(0))
         );
         for (i, e) in query.enabled_pattern_map.iter().enumerate() {
             let expected = if i % 2 == 0 { (i / 2) as u16 } else { DISABLED };
-            assert_eq!(*e, expected, "pattern {i}");
+            assert_eq!(e.to_usize(), expected as usize, "pattern {i}");
         }
         // all the predicates are equal, hence shared
         assert_eq!(query.immediate_predicates.len(), 1);

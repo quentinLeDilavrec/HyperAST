@@ -250,7 +250,7 @@ pub struct MyQMatch<'cursor, 'tree, HAST: HyperAST, P = Pos<HAST>> {
     stores: &'tree HAST,
     b: &'cursor (),
     qm: crate::QueryMatch<Node<'tree, HAST, P>>,
-    i: u16,
+    i: tsq_runner::MappedPatternId,
 }
 
 #[allow(type_alias_bounds)]

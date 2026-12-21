@@ -199,13 +199,13 @@ pub fn subtree(
     for m in qcursor {
         let i = m.pattern_index;
         let i = query.enabled_pattern_index(i).unwrap();
-        counts[i as usize] += 1;
+        counts[i.to_usize()] += 1;
         for capture in m.captures.iter() {
             captures.push(unsafe {
                 std::mem::transmute::<NodeIdentifier, u64>(capture.node.pos.node())
             });
             name_i.push(unsafe { std::mem::transmute::<CaptureId, u16>(capture.index) });
-            pattern_i.push(i as u32);
+            pattern_i.push(i.to_usize() as u32);
         }
     }
 
@@ -603,7 +603,7 @@ fn aux_opt<T>(
     for m in qcursor {
         let i = m.pattern_index;
         let i = query.enabled_pattern_index(i).unwrap();
-        if let Some(value) = ex(i as usize) {
+        if let Some(value) = ex(i.to_usize()) {
             return Some(value);
         }
     }
@@ -622,7 +622,7 @@ fn aux_opt128<T>(
     while let Some(m) = qcursor.next() {
         let i = m.pattern_index;
         let i = query.enabled_pattern_index(i).unwrap();
-        if let Some(value) = ex(i as usize) {
+        if let Some(value) = ex(i.to_usize()) {
             return Some(value);
         }
     }
@@ -642,7 +642,7 @@ fn aux_default<T>(
     for m in qcursor {
         let i = m.pattern_index;
         let i = query.enabled_pattern_index(i).unwrap();
-        if let Some(value) = ex(i as usize) {
+        if let Some(value) = ex(i.to_usize()) {
             return Some(value);
         }
     }
@@ -744,7 +744,7 @@ pub fn differential(
         hyperast_tsquery::Query::new(&query, language)
     }
     .map_err(|e| QueryingError::ParsingError(e.to_string()))?
-    .with_one_pattern_enabled(0)
+    .only_one_pattern_enabled(0)
     .map_err(|_| {
         QueryingError::ParsingError("exactly one enabled pattern is expected".to_string())
     })?;
@@ -1240,7 +1240,7 @@ fn differential_aux(
     for m in qcursor {
         let i = m.pattern_index;
         let i = query.enabled_pattern_index(i).unwrap();
-        if i != 0 {
+        if i.to_usize() != 0 {
             err_flags.single_pattern_details = true;
         }
         let Some(node) = m.nodes_for_capture_index(rrr).next() else {

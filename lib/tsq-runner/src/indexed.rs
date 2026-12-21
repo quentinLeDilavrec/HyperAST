@@ -492,6 +492,143 @@ impl From<&crate::utils::Array<crate::ffi::TSFieldId>> for NegatedFields {
     }
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MappedPatternId(pub(crate) u16);
+impl MappedPatternId {
+    pub(crate) fn inc(&mut self) {
+        self.0 += 1;
+    }
+
+    pub fn to_usize(self) -> usize {
+        self.0 as usize
+    }
+
+    pub(crate) fn present(&self) -> bool {
+        self.0 != u16::MAX
+    }
+
+    pub(crate) fn disable(&mut self) {
+        self.0 = u16::MAX;
+    }
+
+    pub(crate) fn dec(&mut self) {
+        self.0 -= 1;
+    }
+}
+
+impl std::ops::Add<usize> for MappedPatternId {
+    type Output = MappedPatternId;
+
+    fn add(self, rhs: usize) -> Self::Output {
+        MappedPatternId(self.0 + rhs as u16)
+    }
+}
+
+impl std::ops::Add for MappedPatternId {
+    type Output = MappedPatternId;
+
+    fn add(self, rhs: MappedPatternId) -> Self::Output {
+        MappedPatternId(self.0 + rhs.0)
+    }
+}
+
+impl std::ops::AddAssign for MappedPatternId {
+    fn add_assign(&mut self, rhs: Self) {
+        self.0 += rhs.0;
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PatternMap(Vec<crate::pattern::PatternEntry>);
+
+impl PatternMap {
+    pub(crate) fn new(one: crate::pattern::PatternEntry) -> Self {
+        Self(vec![one])
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &crate::pattern::PatternEntry> {
+        self.0.iter()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn count(&self) -> MappedPatternId {
+        MappedPatternId(self.0.len() as u16)
+    }
+
+    pub(crate) fn remove(&mut self, i: usize) -> crate::pattern::PatternEntry {
+        self.0.remove(i)
+    }
+
+    pub(crate) fn drain(
+        &mut self,
+        arg: std::ops::RangeFull,
+    ) -> impl Iterator<Item = crate::pattern::PatternEntry> {
+        self.0.drain(arg)
+    }
+
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut crate::pattern::PatternEntry> {
+        self.0.iter_mut()
+    }
+
+    pub(crate) fn enumerate(
+        &self,
+    ) -> impl Iterator<Item = (MappedPatternId, &crate::pattern::PatternEntry)> {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(i, x)| (MappedPatternId(i as u16), x))
+    }
+
+    pub(crate) fn into_enumerate(
+        self,
+    ) -> impl Iterator<Item = (MappedPatternId, crate::pattern::PatternEntry)> {
+        self.0
+            .into_iter()
+            .enumerate()
+            .map(|(i, x)| (MappedPatternId(i as u16), x))
+    }
+
+    pub(crate) fn after(
+        &self,
+        wildcard_root_pattern_count: MappedPatternId,
+    ) -> impl Iterator<Item = &crate::pattern::PatternEntry> {
+        self.0[wildcard_root_pattern_count.0 as usize..].iter()
+    }
+
+    pub(crate) fn insert(&mut self, i: MappedPatternId, p: crate::pattern::PatternEntry) {
+        self.0.insert(i.0 as usize, p);
+    }
+
+    pub(crate) fn push(&mut self, p: crate::pattern::PatternEntry) {
+        self.0.push(p);
+    }
+
+    pub(crate) fn get(&self, m: MappedPatternId) -> Option<&crate::pattern::PatternEntry> {
+        self.0.get(m.0 as usize)
+    }
+
+    pub(crate) fn retain(&mut self, pattern_index: impl Fn(&crate::pattern::PatternEntry) -> bool) {
+        self.0.retain(pattern_index);
+    }
+}
+
+impl From<&crate::utils::Array<crate::ffi_extra::TSPatternEntry>> for PatternMap {
+    fn from(val: &crate::utils::Array<crate::ffi_extra::TSPatternEntry>) -> Self {
+        PatternMap(val.iter().map(|x| x.into()).collect())
+    }
+}
+
+impl Index<MappedPatternId> for PatternMap {
+    type Output = crate::pattern::PatternEntry;
+
+    fn index(&self, index: MappedPatternId) -> &Self::Output {
+        &self.0[index.0 as usize]
+    }
+}
+
 #[derive(PartialEq, Eq, Clone, Copy, Hash, Debug)]
 #[repr(transparent)]
 pub struct Symbol(u16);

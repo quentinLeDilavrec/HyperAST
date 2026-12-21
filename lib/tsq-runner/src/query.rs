@@ -39,10 +39,10 @@ struct CoreQuery {
 
 impl CoreQuery {
     /// # SAFETY
-    /// `ptr` must point to a valid, fully initialized `ffi::TSQuery` (see the
-    /// layout checks in `ffi_extra`).
-    unsafe fn from_raw(ptr: *mut ffi::TSQuery) -> Self {
-        let query: *mut super::ffi_extra::TSQuery = ptr.cast();
+    /// `query` must point to a valid, fully initialized `ffi_extra::TSQuery`
+    /// (see the layout checks in `ffi_extra`), i.e. the cast of the pointer
+    /// created by `init_tsquery`.
+    unsafe fn from_raw(query: *mut super::ffi_extra::TSQuery) -> Self {
         // SAFETY: caller guarantees validity, see the layout checks in `ffi_extra`.
         let steps: indexed::Steps = unsafe { (&(*query).steps).into() };
         let mut pattern_map: indexed::PatternMap = unsafe { (&(*query).pattern_map).into() };
@@ -454,7 +454,8 @@ impl Query {
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
         let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
         // SAFETY: see the layout checks in `ffi_extra`
-        let core = unsafe { CoreQuery::from_raw(ptr) };
+        let query: *mut super::ffi_extra::TSQuery = ptr.cast();
+        let core = unsafe { CoreQuery::from_raw(query) };
         let ptr = TSQueryDrop(ptr);
         let CoreQuery {
             steps,

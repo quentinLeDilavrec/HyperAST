@@ -125,7 +125,7 @@ where
 
     fn current_node(&self) -> <Self as crate::CNLending<'_>>::NR {
         let pos = self.pos.pos.ref_node();
-        
+
         let n = self.pos.stack.last().unwrap();
         let kind = decomp_t!(HAST::TS, n);
         super::NodeRefK {
@@ -194,7 +194,7 @@ where
         if needed == 0 {
             return false;
         }
-        
+
         let _id = self.pos.pos.node();
         let n = self.pos.stack.last().unwrap();
         n.wont_match_given_precomputed_queries(needed)
@@ -213,7 +213,6 @@ where
     for<'t> LendT<'t, HAST>: WithPrecompQueries,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    
     let mut field_id = Default::default();
     let mut has_later_siblings = false;
     let mut has_later_named_siblings = false;
@@ -247,7 +246,7 @@ where
             // go right
             loop {
                 o += num::one();
-                
+
                 use hyperast::types::WithChildren;
                 let Some(sib) = n.child(&o) else {
                     // dbg!();
@@ -372,7 +371,7 @@ where
     };
     let prev_n = stack.pop().unwrap();
     let n = stack.last().unwrap();
-    
+
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&(pos.offset() + num::one())) else {
         // self.n = self.stores.node_store().resolve(&self.pos.node());
@@ -408,7 +407,7 @@ where
 {
     use hyperast::types::NodeStore;
     let n = stores.node_store().resolve(&pos.node());
-    
+
     use hyperast::types::WithChildren;
     let Some(cs) = n.children() else {
         return false;

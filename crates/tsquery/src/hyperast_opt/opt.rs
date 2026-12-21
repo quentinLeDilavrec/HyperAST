@@ -9,8 +9,8 @@ use types::{WithPrecompQueries, WithRoles};
 use structural_pos::CursorHead as _;
 use structural_pos::{CursorWithPersistence, PersistedNode};
 
-use crate::TreeCursorStep;
 use crate::StatusLending;
+use crate::TreeCursorStep;
 
 use super::CursorStatus;
 use super::{Node, NodeRef};
@@ -175,7 +175,6 @@ where
     for<'t> LendT<'t, HAST>: WithRoles,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    
     let (_role, field_id) = NodeRef {
         stores,
         pos: pos.ref_node(),

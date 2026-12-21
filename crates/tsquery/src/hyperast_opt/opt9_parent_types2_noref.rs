@@ -17,9 +17,9 @@
 use hyperast::position::structural_pos;
 use hyperast::types;
 
+use types::LendT;
 use types::{Childrn, HyperAST, NodeStore as _, TypeStore};
 use types::{HyperType, RoleStore};
-use types::LendT;
 use types::{WithChildren, WithPrecompQueries, WithRoles};
 
 use structural_pos::{CursorHead, CursorHeadMove};
@@ -205,7 +205,7 @@ where
     #[inline(never)]
     fn current_node(&self) -> <Self as crate::CNLending<'_>>::NR {
         let pos = self.pos.pos.ref_node();
-        
+
         let kind = *self.pos.types.last().unwrap();
         super::NodeRefKNoRef {
             stores: self.stores,
@@ -295,7 +295,6 @@ where
     for<'t> LendT<'t, HAST>: WithRoles,
     for<'t> LendT<'t, HAST>: WithPrecompQueries,
 {
-    
     let mut field_id = Default::default();
     let mut has_later_siblings = false;
     let mut has_later_named_siblings = false;
@@ -332,7 +331,7 @@ where
             loop {
                 o += num::one();
                 use hyperast::types::Children;
-                
+
                 let Some(sib) = cs.get(o) else {
                     break;
                 };
@@ -484,7 +483,7 @@ where
         return false;
     };
     let n = stores.node_store().resolve(&p);
-    
+
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&(pos.offset() + num::one())) else {
         if misc_stacks.hiddens.bit(types.len() - 1) {

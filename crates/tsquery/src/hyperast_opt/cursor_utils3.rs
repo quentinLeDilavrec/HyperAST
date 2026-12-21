@@ -4,14 +4,13 @@
 use hyperast::position::structural_pos;
 use hyperast::types;
 
+use types::HyperType as _;
+use types::WithRoles;
 use types::{Childrn as _, NodeId};
 use types::{HyperAST, HyperASTShared, LendT};
-use types::HyperType as _;
 use types::{RoleStore, TypeStore};
-use types::WithRoles;
 
 use structural_pos::{CursorHead, CursorHeadMove};
-
 
 use super::cursor_utils::{is_visible, kind, role};
 
@@ -43,7 +42,7 @@ where
         return false;
     };
     let n = stores.node_store().resolve(&p);
-    
+
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&(pos.offset() + num::one())) else {
         let k = decomp_t!(HAST::TS, &n);
@@ -73,7 +72,7 @@ where
 {
     use hyperast::types::NodeStore;
     let n = stores.node_store().resolve(&pos.node());
-    
+
     use hyperast::types::WithChildren;
     let Some(cs) = n.children() else {
         return false;

@@ -157,7 +157,6 @@ where
     for<'t> LendT<'t, HAST>: WithRoles,
     HAST::IdN: NodeId<IdN = HAST::IdN>,
 {
-    
     let mut field_id = Default::default();
     let mut has_later_siblings = false;
     let mut has_later_named_siblings = false;
@@ -188,7 +187,7 @@ where
             // go right
             loop {
                 o += num::one();
-                
+
                 use hyperast::types::WithChildren;
                 let Some(sib) = n.child(&o) else {
                     break;

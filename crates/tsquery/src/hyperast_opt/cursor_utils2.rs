@@ -4,10 +4,10 @@
 use hyperast::position::structural_pos;
 use hyperast::types;
 
-use types::{HyperAST, HyperASTShared, LendT};
 use types::HyperType as _;
-use types::{RoleStore, TypeStore};
 use types::WithRoles;
+use types::{HyperAST, HyperASTShared, LendT};
+use types::{RoleStore, TypeStore};
 
 use structural_pos::{CursorHead, CursorHeadMove};
 
@@ -43,7 +43,7 @@ where
         return TreeCursorStep::None;
     };
     let n = stores.node_store().resolve(&p);
-    
+
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&(pos.offset() + num::one())) else {
         let k = decomp_t!(HAST::TS, &n);
@@ -76,7 +76,7 @@ where
 {
     use hyperast::types::NodeStore;
     let n = stores.node_store().resolve(&pos.node());
-    
+
     use hyperast::types::WithChildren;
     let Some(node) = n.child(&num::zero()) else {
         return TreeCursorStep::None;

@@ -1,10 +1,11 @@
-use super::indexed::StepId;
+use super::indexed::PatternId;
 use crate::QueryError;
 use crate::QueryErrorKind;
-use crate::ffi_extra::QueryPattern;
-use crate::ffi_extra::TSStepOffset;
+use crate::indexed;
+use crate::indexed::StepId;
 use crate::predicate::ImmediateTextPredicate;
 use crate::predicate_error;
+use crate::step::StepOffset;
 
 fn structure_error(message: &str) -> QueryError {
     QueryError {
@@ -29,15 +30,15 @@ fn structure_error(message: &str) -> QueryError {
 pub(crate) fn compute_immediate_preds(
     i: usize,
     source: &str,
-    patterns: &[QueryPattern],
-    step_offsets: &[TSStepOffset],
+    patterns: &indexed::Patterns,
+    step_offsets: &[StepOffset],
     immediate_matches_calls: Vec<(&str, String)>,
     row: usize,
     immediate_predicates: &mut Vec<ImmediateTextPredicate>,
     immediate_pred_steps: &mut Vec<(StepId, usize)>,
 ) -> Result<(), QueryError> {
     let source = comment_lines_removed(source);
-    let pattern = &patterns[i];
+    let pattern = &patterns[PatternId::new(i)];
     let range = pattern.start_byte..pattern.end_byte;
     let re = regex::Regex::new("^[(]#(EQ|NOT-EQ|MATCH|ANY)[?]").unwrap();
 
@@ -92,7 +93,7 @@ pub(crate) fn compute_immediate_preds(
                 immediate_predicates.len() - 1
             }
         };
-        immediate_pred_steps.push((StepId::new(target), value_idx));
+        immediate_pred_steps.push((target, value_idx));
     }
     Ok(())
 }
@@ -102,13 +103,16 @@ pub(crate) fn compute_immediate_preds(
 /// A predicate does not create a step, so its recorded index is the one of the step that follows it.
 /// The target is thus the closest step before that is not the final `done` step of a pattern
 /// (e.g. predicate-only patterns are made of a `done` step only).
-fn predicate_target_step(patterns: &[QueryPattern], step_index: u16) -> Option<u16> {
-    let is_done_step = |s: u16| {
-        patterns
-            .iter()
-            .any(|p| p.steps.offset + p.steps.length - 1 == s as u32)
+fn predicate_target_step(patterns: &indexed::Patterns, step_index: StepId) -> Option<StepId> {
+    let is_done_step = |s: StepId| {
+        patterns.iter().any(|p| {
+            (u32::from(p.steps.offset.0) + u32::from(p.steps.length.0) - 1) == u32::from(s.0)
+        })
     };
-    (0..step_index).rev().find(|s| !is_done_step(*s))
+    (0..step_index.0)
+        .rev()
+        .find(|s| !is_done_step(StepId::new(*s)))
+        .map(StepId::new)
 }
 
 fn comment_lines_removed(src: &str) -> String {

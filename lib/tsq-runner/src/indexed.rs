@@ -434,6 +434,10 @@ impl Patterns {
         self.0.len()
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &crate::pattern::QueryPattern> {
+        self.0.iter()
+    }
+
     pub(crate) fn extend(&mut self, patterns: Patterns, offset: StepId, byte_offset: u32) {
         for p in patterns.0 {
             let p = p.adapt(offset, byte_offset);

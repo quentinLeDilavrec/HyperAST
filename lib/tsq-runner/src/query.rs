@@ -17,8 +17,71 @@ use crate::indexed::StepId;
 use crate::pattern::PatternEntry;
 use crate::predicate::PerPatternBuilder;
 use crate::predicate_error;
+use crate::step::StepOffset;
 use crate::utils::ArrayStr;
 use crate::utils::SafeUpcast;
+
+/// Intermediate representation of the raw `TSQuery` layout, using the same
+/// indexed types as [`Query`] so that [`Query::new`] only has to destructure it
+/// to build a [`Query`], without touching raw pointers.
+struct CoreQuery {
+    steps: indexed::Steps,
+    pattern_map: indexed::PatternMap,
+    patterns: indexed::Patterns,
+    step_offsets: Vec<StepOffset>,
+    negated_fields: indexed::NegatedFields,
+    language: *const ffi::TSLanguage,
+    wildcard_root_pattern_count: MappedPatternId,
+}
+
+impl CoreQuery {
+    /// # SAFETY
+    /// `ptr` must point to a valid, fully initialized `ffi::TSQuery` (see the
+    /// layout checks in `ffi_extra`).
+    unsafe fn from_raw(ptr: *mut ffi::TSQuery) -> Self {
+        let query: *mut super::ffi_extra::TSQuery = ptr.cast();
+        // SAFETY: caller guarantees validity, see the layout checks in `ffi_extra`.
+        let steps: indexed::Steps = unsafe { (&(*query).steps).into() };
+        let mut pattern_map: indexed::PatternMap = unsafe { (&(*query).pattern_map).into() };
+        let patterns: indexed::Patterns = unsafe { (&(*query).patterns).into() };
+        let step_offsets: Vec<StepOffset> = unsafe { (&(*query).step_offsets).into() };
+        let negated_fields: indexed::NegatedFields = unsafe { (&(*query).negated_fields).into() };
+        // SAFETY: caller guarantees validity.
+        let language: *const ffi::TSLanguage = unsafe { (*query).language };
+
+        // remove empty patterns from pattern_map, they should never be matched by themselves
+        for i in (0..pattern_map.len()).rev() {
+            if steps[pattern_map[MappedPatternId(i as u16)].step_index].done() {
+                pattern_map.remove(i);
+            }
+        }
+        // tree-sitter's own count also includes the predicate-only patterns removed above
+        // (their `done` step has the wildcard symbol), so recompute it on the cleaned `pattern_map`,
+        // where the wildcard rooted patterns are sorted first.
+        let wildcard_root_pattern_count = MappedPatternId(
+            pattern_map
+                .iter()
+                .take_while(|e| steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
+                .count() as u16,
+        );
+        debug_assert!(
+            pattern_map
+                .after(wildcard_root_pattern_count)
+                .all(|e| steps[e.step_index].symbol != crate::Symbol::WILDCARD_SYMBOL),
+            "wildcard rooted patterns must come first"
+        );
+
+        CoreQuery {
+            steps,
+            pattern_map,
+            patterns,
+            step_offsets,
+            negated_fields,
+            language,
+            wildcard_root_pattern_count,
+        }
+    }
+}
 
 impl Query {
     /// Compiles `source`, which may contain several patterns, for `language`.
@@ -40,7 +103,7 @@ impl Query {
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
         let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
         // SAFETY: see the layout checks in `ffi_extra`
-        let query: *mut super::ffi_extra::TSQuery = ptr.cast();
+        let core = unsafe { CoreQuery::from_raw(ptr) };
         let ptr = {
             struct TSQueryDrop(*mut ffi::TSQuery);
             impl Drop for TSQueryDrop {
@@ -50,6 +113,15 @@ impl Query {
             }
             TSQueryDrop(ptr)
         };
+        let CoreQuery {
+            steps,
+            pattern_map,
+            patterns,
+            step_offsets,
+            negated_fields,
+            language,
+            wildcard_root_pattern_count,
+        } = core;
 
         let string_count = unsafe { ffi::ts_query_string_count(ptr.0) };
         let capture_count = unsafe { ffi::ts_query_capture_count(ptr.0) };
@@ -333,9 +405,8 @@ impl Query {
             crate::immediate_preds::compute_immediate_preds(
                 i,
                 source,
-                // SAFETY: `query` is valid until `ptr` is dropped (see layout checks in `ffi_extra`)
-                unsafe { (*query).patterns.as_slice() },
-                unsafe { (*query).step_offsets.as_slice() },
+                &patterns,
+                &step_offsets,
                 immediate_matches_calls,
                 row,
                 &mut immediate_predicates,
@@ -351,31 +422,6 @@ impl Query {
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
 
-        let step_offsets = unsafe { &(*query).step_offsets }.into();
-        let steps: indexed::Steps = unsafe { &(*query).steps }.into();
-        let patterns: indexed::Patterns = unsafe { &(*query).patterns }.into();
-        let mut pattern_map: indexed::PatternMap = unsafe { &(*query).pattern_map }.into();
-        // remove empty patterns from pattern_map, they should never be matched by themselves
-        for i in (0..pattern_map.len()).rev() {
-            if steps[pattern_map[MappedPatternId(i as u16)].step_index].done() {
-                pattern_map.remove(i);
-            }
-        }
-        // tree-sitter's own count also includes the predicate-only patterns removed above
-        // (their `done` step has the wildcard symbol), so recompute it on the cleaned `pattern_map`,
-        // where the wildcard rooted patterns are sorted first.
-        let wildcard_root_pattern_count = MappedPatternId(
-            pattern_map
-                .iter()
-                .take_while(|e| steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
-                .count() as u16,
-        );
-        debug_assert!(
-            pattern_map
-                .after(wildcard_root_pattern_count)
-                .all(|e| steps[e.step_index].symbol != crate::Symbol::WILDCARD_SYMBOL),
-            "wildcard rooted patterns must come first"
-        );
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = MappedPatternId(0);
         for i in 0..patterns.len() {
@@ -398,8 +444,8 @@ impl Query {
             pattern_map,
             patterns,
             step_offsets,
-            negated_fields: unsafe { &(*query).negated_fields }.into(),
-            language: unsafe { ffi::ts_language_copy((*query).language) },
+            negated_fields,
+            language: unsafe { ffi::ts_language_copy(language) },
             wildcard_root_pattern_count,
             capture_names,
             capture_quantifiers_vec,

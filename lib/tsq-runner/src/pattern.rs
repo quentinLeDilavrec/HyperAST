@@ -12,7 +12,7 @@ pub(crate) struct QueryPattern {
     pub(crate) steps: crate::Slice<StepId>,
     predicate_steps: crate::Slice<indexed::PredStepId>,
     pub(crate) start_byte: u32,
-    end_byte: u32,
+    pub(crate) end_byte: u32,
     #[allow(dead_code)] // TODO
     is_non_local: bool,
 }

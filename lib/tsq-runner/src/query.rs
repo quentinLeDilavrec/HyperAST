@@ -15,7 +15,10 @@ use crate::indexed::CaptureId;
 use crate::indexed::MappedPatternId;
 use crate::indexed::StepId;
 use crate::pattern::PatternEntry;
-use crate::predicate::PerPatternBuilder;
+use crate::predicate::{
+    GeneralPredicates, ImmediateTextPredicate, PerPatternBuilder, PropertyPredicates,
+    PropertySettings, TextPredicateCaptures,
+};
 use crate::predicate_error;
 use crate::step::StepOffset;
 use crate::utils::ArrayStr;
@@ -83,46 +86,43 @@ impl CoreQuery {
     }
 }
 
-impl Query {
-    /// Compiles `source`, which may contain several patterns, for `language`.
-    ///
-    /// Patterns are numbered ([`PatternId`]) in the order they appear in `source`.
-    /// Fails with a [`QueryError`] on syntax errors, unknown node types, fields or
-    /// captures, invalid predicates (wrong arity, invalid regex, ...) and patterns
-    /// that can never match.
-    ///
-    /// ```
-    /// use tsq_runner::{Query, QueryErrorKind};
-    ///
-    /// let q = Query::new("(identifier) @a (string_literal) @b", tree_sitter_java::language()).unwrap();
-    /// assert_eq!(q.pattern_count(), 2);
-    ///
-    /// let err = Query::new("(not_a_node)", tree_sitter_java::language()).err().unwrap();
-    /// assert_eq!(err.kind, QueryErrorKind::NodeType);
-    /// ```
-    pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
-        let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
-        // SAFETY: see the layout checks in `ffi_extra`
-        let core = unsafe { CoreQuery::from_raw(ptr) };
-        let ptr = {
-            struct TSQueryDrop(*mut ffi::TSQuery);
-            impl Drop for TSQueryDrop {
-                fn drop(&mut self) {
-                    unsafe { ffi::ts_query_delete(self.0) }
-                }
-            }
-            TSQueryDrop(ptr)
-        };
-        let CoreQuery {
-            steps,
-            pattern_map,
-            patterns,
-            step_offsets,
-            negated_fields,
-            language,
-            wildcard_root_pattern_count,
-        } = core;
+/// Owning wrapper around the raw query, freed with `ts_query_delete` on drop.
+///
+/// Invariant: `self.0` is a valid, fully initialized `ffi::TSQuery` (see the
+/// layout checks in `ffi_extra`). `Query::new` deliberately leaks it with
+/// `std::mem::forget` so that the `'static` capture names keep pointing at
+/// valid memory.
+struct TSQueryDrop(*mut ffi::TSQuery);
 
+impl Drop for TSQueryDrop {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is a valid `TSQuery` created by `init_tsquery`.
+        unsafe { ffi::ts_query_delete(self.0) }
+    }
+}
+
+/// Intermediate representation of the predicates of the raw `TSQuery`: the
+/// capture names and quantifiers plus the compiled predicate lists, using the
+/// same types as [`Query`] so that [`Query::new`] only has to destructure it.
+struct CorePredicates {
+    capture_names: Vec<&'static str>,
+    capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
+    text_predicates: TextPredicateCaptures,
+    property_predicates: PropertyPredicates,
+    property_settings: PropertySettings,
+    general_predicates: GeneralPredicates,
+    immediate_predicates: Vec<ImmediateTextPredicate>,
+    /// Steps of the query that must be marked to run an immediate predicate.
+    immediate_pred_steps: Vec<(StepId, usize)>,
+}
+
+impl CorePredicates {
+    fn from_query(
+        ptr: &TSQueryDrop,
+        source: &str,
+        patterns: &indexed::Patterns,
+        step_offsets: &[StepOffset],
+    ) -> Result<Self, QueryError> {
         let string_count = unsafe { ffi::ts_query_string_count(ptr.0) };
         let capture_count = unsafe { ffi::ts_query_capture_count(ptr.0) };
         let pattern_count = unsafe { ffi::ts_query_pattern_count(ptr.0) as usize };
@@ -405,8 +405,8 @@ impl Query {
             crate::immediate_preds::compute_immediate_preds(
                 i,
                 source,
-                &patterns,
-                &step_offsets,
+                patterns,
+                step_offsets,
                 immediate_matches_calls,
                 row,
                 &mut immediate_predicates,
@@ -421,6 +421,61 @@ impl Query {
         let general_predicates = general_predicates_vec.build();
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
+        Ok(CorePredicates {
+            capture_names,
+            capture_quantifiers_vec,
+            text_predicates,
+            property_predicates,
+            property_settings,
+            general_predicates,
+            immediate_predicates,
+            immediate_pred_steps,
+        })
+    }
+}
+
+impl Query {
+    /// Compiles `source`, which may contain several patterns, for `language`.
+    ///
+    /// Patterns are numbered ([`PatternId`]) in the order they appear in `source`.
+    /// Fails with a [`QueryError`] on syntax errors, unknown node types, fields or
+    /// captures, invalid predicates (wrong arity, invalid regex, ...) and patterns
+    /// that can never match.
+    ///
+    /// ```
+    /// use tsq_runner::{Query, QueryErrorKind};
+    ///
+    /// let q = Query::new("(identifier) @a (string_literal) @b", tree_sitter_java::language()).unwrap();
+    /// assert_eq!(q.pattern_count(), 2);
+    ///
+    /// let err = Query::new("(not_a_node)", tree_sitter_java::language()).err().unwrap();
+    /// assert_eq!(err.kind, QueryErrorKind::NodeType);
+    /// ```
+    pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
+        let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
+        // SAFETY: see the layout checks in `ffi_extra`
+        let core = unsafe { CoreQuery::from_raw(ptr) };
+        let ptr = TSQueryDrop(ptr);
+        let CoreQuery {
+            steps,
+            pattern_map,
+            patterns,
+            step_offsets,
+            negated_fields,
+            language,
+            wildcard_root_pattern_count,
+        } = core;
+
+        let CorePredicates {
+            capture_names,
+            capture_quantifiers_vec,
+            text_predicates,
+            property_predicates,
+            property_settings,
+            general_predicates,
+            immediate_predicates,
+            immediate_pred_steps,
+        } = CorePredicates::from_query(&ptr, source, &patterns, &step_offsets)?;
 
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = MappedPatternId(0);

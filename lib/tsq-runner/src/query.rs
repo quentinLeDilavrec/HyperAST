@@ -45,12 +45,17 @@ impl CoreQuery {
     unsafe fn from_raw(query: *mut super::ffi_extra::TSQuery) -> Self {
         // SAFETY: caller guarantees validity, see the layout checks in `ffi_extra`.
         let steps: indexed::Steps = unsafe { (&(*query).steps).into() };
+        // SAFETY: same.
         let mut pattern_map: indexed::PatternMap = unsafe { (&(*query).pattern_map).into() };
+        // SAFETY: same.
         let patterns: indexed::Patterns = unsafe { (&(*query).patterns).into() };
+        // SAFETY: same.
         let step_offsets: Vec<StepOffset> = unsafe { (&(*query).step_offsets).into() };
+        // SAFETY: same.
         let negated_fields: indexed::NegatedFields = unsafe { (&(*query).negated_fields).into() };
-        // SAFETY: caller guarantees validity.
-        let language: *const ffi::TSLanguage = unsafe { (*query).language };
+        // SAFETY: same, and the copied language is
+        // deliberately leaked like the rest of the query (see `TSQueryDrop`).
+        let language: *const ffi::TSLanguage = unsafe { ffi::ts_language_copy((*query).language) };
 
         // remove empty patterns from pattern_map, they should never be matched by themselves
         for i in (0..pattern_map.len()).rev() {
@@ -89,9 +94,9 @@ impl CoreQuery {
 /// Owning wrapper around the raw query, freed with `ts_query_delete` on drop.
 ///
 /// Invariant: `self.0` is a valid, fully initialized `ffi::TSQuery` (see the
-/// layout checks in `ffi_extra`). `Query::new` deliberately leaks it with
-/// `std::mem::forget` so that the `'static` capture names keep pointing at
-/// valid memory.
+/// layout checks in `ffi_extra`). `CorePredicates::from_query` deliberately
+/// leaks it with `std::mem::forget` so that the `'static` capture names keep
+/// pointing at valid memory.
 struct TSQueryDrop(*mut ffi::TSQuery);
 
 impl Drop for TSQueryDrop {
@@ -118,7 +123,7 @@ struct CorePredicates {
 
 impl CorePredicates {
     fn from_query(
-        ptr: &TSQueryDrop,
+        ptr: TSQueryDrop,
         source: &str,
         patterns: &indexed::Patterns,
         step_offsets: &[StepOffset],
@@ -421,6 +426,9 @@ impl CorePredicates {
         let general_predicates = general_predicates_vec.build();
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
+        // Deliberately leak the underlying `TSQuery` so the `'static` capture
+        // names keep pointing at valid memory (see `TSQueryDrop`).
+        std::mem::forget(ptr);
         Ok(CorePredicates {
             capture_names,
             capture_quantifiers_vec,
@@ -453,10 +461,9 @@ impl Query {
     /// ```
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
         let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
-        // SAFETY: see the layout checks in `ffi_extra`
         let query: *mut super::ffi_extra::TSQuery = ptr.cast();
+        // SAFETY: see the layout checks in `ffi_extra`
         let core = unsafe { CoreQuery::from_raw(query) };
-        let ptr = TSQueryDrop(ptr);
         let CoreQuery {
             steps,
             pattern_map,
@@ -476,7 +483,7 @@ impl Query {
             general_predicates,
             immediate_predicates,
             immediate_pred_steps,
-        } = CorePredicates::from_query(&ptr, source, &patterns, &step_offsets)?;
+        } = CorePredicates::from_query(TSQueryDrop(ptr), source, &patterns, &step_offsets)?;
 
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = MappedPatternId(0);
@@ -501,7 +508,7 @@ impl Query {
             patterns,
             step_offsets,
             negated_fields,
-            language: unsafe { ffi::ts_language_copy(language) },
+            language,
             wildcard_root_pattern_count,
             capture_names,
             capture_quantifiers_vec,
@@ -518,7 +525,6 @@ impl Query {
         for (s, i) in immediate_pred_steps {
             query.steps.set_immediate_pred(s, i as u32);
         }
-        std::mem::forget(ptr);
         log::info!("\n{}", query);
         Ok(query)
     }

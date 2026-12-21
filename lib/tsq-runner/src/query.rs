@@ -21,6 +21,7 @@ use crate::predicate::{
 };
 use crate::predicate_error;
 use crate::step::StepOffset;
+use crate::utils::Array;
 use crate::utils::ArrayStr;
 use crate::utils::SafeUpcast;
 
@@ -43,19 +44,46 @@ impl CoreQuery {
     /// (see the layout checks in `ffi_extra`), i.e. the cast of the pointer
     /// created by `init_tsquery`.
     unsafe fn from_raw(query: *mut super::ffi_extra::TSQuery) -> Self {
-        // SAFETY: caller guarantees validity, see the layout checks in `ffi_extra`.
-        let steps: indexed::Steps = unsafe { (&(*query).steps).into() };
-        // SAFETY: same.
-        let mut pattern_map: indexed::PatternMap = unsafe { (&(*query).pattern_map).into() };
-        // SAFETY: same.
-        let patterns: indexed::Patterns = unsafe { (&(*query).patterns).into() };
-        // SAFETY: same.
-        let step_offsets: Vec<StepOffset> = unsafe { (&(*query).step_offsets).into() };
-        // SAFETY: same.
-        let negated_fields: indexed::NegatedFields = unsafe { (&(*query).negated_fields).into() };
-        // SAFETY: same, and the copied language is
-        // deliberately leaked like the rest of the query (see `TSQueryDrop`).
+        // SAFETY: `query` is a valid `TSQuery` (see the layout checks in
+        // `ffi_extra`), and the copied language is deliberately leaked like the
+        // rest of the query (see `TSQueryDrop`).
         let language: *const ffi::TSLanguage = unsafe { ffi::ts_language_copy((*query).language) };
+        // SAFETY: same validity guarantee; `language` is never dereferenced here.
+        unsafe {
+            Self::from_arrays(
+                &(*query).steps,
+                &(*query).pattern_map,
+                &(*query).patterns,
+                &(*query).step_offsets,
+                &(*query).negated_fields,
+                language,
+            )
+        }
+    }
+
+    /// Builds the core query from raw mirrors of tree-sitter's arrays, with no
+    /// pointer manipulation of its own: the caller only hands it references to
+    /// the arrays (creating those references from a live `TSQuery` is the
+    /// unsafe part, done in [`Self::from_raw`]).
+    ///
+    /// # SAFETY
+    /// Each `Array` must be a valid mirror of a tree-sitter array as checked in
+    /// `ffi_extra`: either `contents == NULL` with `size == 0`, or `contents`
+    /// pointing to `size` initialized elements. `language` is stored as-is and
+    /// never dereferenced here; it may be NULL.
+    unsafe fn from_arrays(
+        raw_steps: &Array<super::ffi_extra::TSQueryStep>,
+        raw_pattern_map: &Array<super::ffi_extra::TSPatternEntry>,
+        raw_patterns: &Array<super::ffi_extra::QueryPattern>,
+        raw_step_offsets: &Array<super::ffi_extra::TSStepOffset>,
+        raw_negated_fields: &Array<ffi::TSFieldId>,
+        language: *const ffi::TSLanguage,
+    ) -> Self {
+        let steps: indexed::Steps = raw_steps.into();
+        let mut pattern_map: indexed::PatternMap = raw_pattern_map.into();
+        let patterns: indexed::Patterns = raw_patterns.into();
+        let step_offsets: Vec<StepOffset> = raw_step_offsets.into();
+        let negated_fields: indexed::NegatedFields = raw_negated_fields.into();
 
         // remove empty patterns from pattern_map, they should never be matched by themselves
         for i in (0..pattern_map.len()).rev() {
@@ -1570,5 +1598,233 @@ mod tests {
             text_preds(&q, 1).as_slice(),
             [TextPredicateCapture::MatchString(c, _, _, _)] if *c == CaptureId::new(0)
         ));
+    }
+
+    /// Mirrors the layout of a 3-pattern query (rooted, wildcard-rooted,
+    /// predicate-only) and exercises `CoreQuery::from_arrays` without FFI,
+    /// so the unsafe array conversions can be checked under Miri.
+    #[test]
+    fn core_query_from_arrays() {
+        use crate::ffi_extra::{QueryPattern, TSPatternEntry, TSQueryStep, TSStepOffset};
+        use crate::utils::Slice;
+
+        let mut steps = vec![
+            TSQueryStep {
+                symbol: 1,
+                supertype_symbol: 0,
+                field: 0,
+                capture_ids: [u16::MAX; 3],
+                depth: 0,
+                alternative_index: 0,
+                negated_field_list_id: 0,
+                bit_field: 0,
+            },
+            TSQueryStep {
+                symbol: 1,
+                supertype_symbol: 0,
+                field: 0,
+                capture_ids: [u16::MAX; 3],
+                depth: PATTERN_DONE_MARKER,
+                alternative_index: 0,
+                negated_field_list_id: 0,
+                bit_field: (1 << 7) | (1 << 8),
+            },
+            TSQueryStep {
+                symbol: 0,
+                supertype_symbol: 0,
+                field: 0,
+                capture_ids: [u16::MAX; 3],
+                depth: 0,
+                alternative_index: 0,
+                negated_field_list_id: 0,
+                bit_field: 0,
+            },
+        ];
+        let mut pattern_map = vec![
+            TSPatternEntry {
+                step_index: 2,
+                pattern_index: 1,
+                is_rooted: true,
+            },
+            TSPatternEntry {
+                step_index: 0,
+                pattern_index: 0,
+                is_rooted: true,
+            },
+            TSPatternEntry {
+                step_index: 1,
+                pattern_index: 2,
+                is_rooted: false,
+            },
+        ];
+        let mut patterns = vec![
+            QueryPattern {
+                steps: Slice {
+                    offset: 0,
+                    length: 2,
+                },
+                predicate_steps: Slice {
+                    offset: 0,
+                    length: 0,
+                },
+                start_byte: 0,
+                end_byte: 10,
+                is_non_local: false,
+            },
+            QueryPattern {
+                steps: Slice {
+                    offset: 2,
+                    length: 1,
+                },
+                predicate_steps: Slice {
+                    offset: 0,
+                    length: 0,
+                },
+                start_byte: 10,
+                end_byte: 20,
+                is_non_local: false,
+            },
+            QueryPattern {
+                steps: Slice {
+                    offset: 1,
+                    length: 1,
+                },
+                predicate_steps: Slice {
+                    offset: 0,
+                    length: 0,
+                },
+                start_byte: 20,
+                end_byte: 30,
+                is_non_local: false,
+            },
+        ];
+        let mut step_offsets = vec![
+            TSStepOffset {
+                byte_offset: 0,
+                step_index: 0,
+            },
+            TSStepOffset {
+                byte_offset: 17,
+                step_index: 1,
+            },
+        ];
+        let mut negated_fields = vec![1u16, 0, 2, 0];
+        // SAFETY: arrays mirror a 3-pattern query (rooted, wildcard-rooted,
+        // predicate-only) and the language pointer is never dereferenced by
+        // `from_arrays`.
+        let core = unsafe {
+            CoreQuery::from_arrays(
+                &Array {
+                    contents: steps.as_mut_ptr(),
+                    size: 3,
+                    capacity: 3,
+                },
+                &Array {
+                    contents: pattern_map.as_mut_ptr(),
+                    size: 3,
+                    capacity: 3,
+                },
+                &Array {
+                    contents: patterns.as_mut_ptr(),
+                    size: 3,
+                    capacity: 3,
+                },
+                &Array {
+                    contents: step_offsets.as_mut_ptr(),
+                    size: 2,
+                    capacity: 2,
+                },
+                &Array {
+                    contents: negated_fields.as_mut_ptr(),
+                    size: 4,
+                    capacity: 4,
+                },
+                std::ptr::null(),
+            )
+        };
+        assert_eq!(core.steps.count(), StepId::new(3));
+        assert!(core.steps[StepId::new(1)].done());
+        assert_eq!(
+            core.steps[StepId::new(2)].symbol,
+            crate::Symbol::WILDCARD_SYMBOL
+        );
+        assert_eq!(core.pattern_map.len(), 2);
+        assert_eq!(
+            core.pattern_map[MappedPatternId(0)].step_index,
+            StepId::new(2)
+        );
+        assert_eq!(
+            core.pattern_map[MappedPatternId(0)].pattern_index,
+            PatternId::new(1)
+        );
+        assert_eq!(
+            core.pattern_map[MappedPatternId(1)].step_index,
+            StepId::new(0)
+        );
+        assert_eq!(
+            core.pattern_map[MappedPatternId(1)].pattern_index,
+            PatternId::new(0)
+        );
+        assert_eq!(core.wildcard_root_pattern_count, MappedPatternId(1));
+        assert_eq!(core.patterns.len(), 3);
+        assert_eq!(
+            core.patterns[PatternId::new(0)].steps.length,
+            StepId::new(2)
+        );
+        assert_eq!(
+            core.patterns[PatternId::new(1)].steps.offset,
+            StepId::new(2)
+        );
+        assert_eq!(core.step_offsets.len(), 2);
+        assert_eq!(core.step_offsets[0].byte_offset, 0);
+        assert_eq!(core.step_offsets[0].step_index, StepId::new(0));
+        assert_eq!(core.step_offsets[1].byte_offset, 17);
+        assert_eq!(core.step_offsets[1].step_index, StepId::new(1));
+        assert_eq!(core.negated_fields.get(0).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(core.negated_fields.get(2).collect::<Vec<_>>(), vec![2]);
+    }
+
+    /// Empty (NULL-contents) arrays must convert to empty indexed structures,
+    /// exercising `Array::as_slice`'s null path under Miri.
+    #[test]
+    fn core_query_from_empty_arrays() {
+        fn empty_array<T>() -> Array<T> {
+            Array {
+                contents: std::ptr::null_mut(),
+                size: 0,
+                capacity: 0,
+            }
+        }
+        // SAFETY: empty arrays with NULL contents are valid mirrors, and the
+        // language pointer is never dereferenced.
+        let core = unsafe {
+            CoreQuery::from_arrays(
+                &empty_array(),
+                &empty_array(),
+                &empty_array(),
+                &empty_array(),
+                &empty_array(),
+                std::ptr::null(),
+            )
+        };
+        assert_eq!(core.steps.count(), StepId::new(0));
+        assert_eq!(core.pattern_map.len(), 0);
+        assert_eq!(core.patterns.len(), 0);
+        assert!(core.step_offsets.is_empty());
+        assert_eq!(core.wildcard_root_pattern_count, MappedPatternId(0));
+    }
+
+    /// `Array::index_mut` must write through to the underlying buffer; this is
+    /// the only place tree-sitter's arrays are written through `contents`.
+    #[test]
+    fn array_index_mut_writes_through() {
+        let mut v = vec![1u32, 2, 3];
+        let mut a = Array {
+            contents: v.as_mut_ptr(),
+            size: 3,
+            capacity: 3,
+        };
+        a[1] = 42;
+        assert_eq!(v[1], 42);
     }
 }

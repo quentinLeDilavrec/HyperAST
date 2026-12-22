@@ -458,10 +458,8 @@ impl<'a> CorePredicatesBuilder<'a> {
         })
     }
 
-    /// Compiles the immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) from
-    /// the calls recorded by [`Self::new`], attaching each to the step it
-    /// applies to. Immediate predicates are opt-in: skip this method to build
-    /// the [`CorePredicates`] without them.
+    /// Extracts the immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) from
+    /// `self.other_predicates`, attaching each to the step it applies to.
     fn compute_immediate_predicates(
         &mut self,
         patterns: &indexed::Patterns,
@@ -475,9 +473,7 @@ impl<'a> CorePredicatesBuilder<'a> {
         // Patterns are processed in order: the recorded calls are indexed by
         // pattern through `self.other_predicates`
         for (i, (predicates, row)) in self.other_predicates.iter_mut().zip(&self.rows).enumerate() {
-            // TODO take other_predicates that are actually immediate
-            // predicates.extract_if(.., |_| true);
-            crate::immediate_preds::compute_immediate_preds(
+            crate::immediate_preds::extract(
                 i,
                 self.source,
                 patterns,

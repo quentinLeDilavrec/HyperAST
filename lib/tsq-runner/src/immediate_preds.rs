@@ -20,17 +20,18 @@ fn structure_error(message: &str) -> QueryError {
     }
 }
 
-/// Registers the immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) written in pattern `i`.
+/// Extracts the immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) written in pattern `i`.
 ///
-/// `immediate_matches_calls` are the `(operator, argument)` of those predicates, in source order.
+/// `other_predicates` are the `QueryPredicate` we extract from, in source order.
+///
 /// Each predicate is attached to the closest preceding step that is not itself a predicate,
 /// the result is appended to `immediate_pred_steps` as `(step, index in immediate_predicates)`.
 /// Equal predicates are deduplicated in `immediate_predicates`.
 ///
-/// The predicates of the pattern are found in the source through the `step_offsets` that fall
-/// inside the byte range of the pattern.
+/// Note: The predicates of the pattern are found in the source through the `step_offsets`
+/// that fall inside the byte range of the pattern.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn compute_immediate_preds(
+pub(crate) fn extract(
     i: usize,
     source: &str,
     patterns: &indexed::Patterns,
@@ -41,39 +42,30 @@ pub(crate) fn compute_immediate_preds(
 ) -> Result<(), QueryError> {
     let source = comment_lines_removed(source);
     let found = search_imm_preds(i, &source, patterns, step_offsets);
-
-    // termination:
-    // - monotonic over found and general predicates,
-    // - terminating successfully when found is exhausted
-    let mut found = found.into_iter().peekable();
-    let mut other_predicates = other_predicates.iter_mut().peekable();
-    loop {
-        let Some((idx, op)) = found.peek().copied() else {
-            break; // terminate
+    let mut res = Ok(()); // reassigned if an error occurs in retain
+    let mut found_it = found.peekable();
+    other_predicates.retain(|qp| {
+        let Some((idx, op)) = found_it.peek().copied() else {
+            return true; // do not extract
         };
-        let Some(qp) = other_predicates.peek() else {
-            return Err(predicate_error(
-                row,
-                format!("No predicate found for immediate predicate #{op}"),
-            ));
-        };
-        let call = &qp.operator;
-        let qp = if call.as_ref() != format!("{op}?") {
-            other_predicates.next(); // monotonic advance
-            continue;
-        } else if let Some(qp) = other_predicates.next() {
-            // monotonic advance
-            found.next(); // monotonic advance
-            qp
-        } else {
-            unreachable!()
-        };
-        // let value = make_predicate(row, op, &qp.args)?;
-        let target = predicate_target_step(patterns, step_offsets[idx].step_index)
-            .ok_or_else(|| structure_error("You cannot use a single predicate as a query"))?;
-        immediate_predicates.push(target, row, op, &qp.args)?;
+        if qp.operator.as_ref() != format!("{op}?") {
+            return true;
+        }
+        found_it.next();
+        predicate_target_step(patterns, step_offsets[idx].step_index)
+            .ok_or_else(|| structure_error("You cannot use a single predicate as a query"))
+            .and_then(|target| immediate_predicates.push(target, row, op, &qp.args))
+            .map_err(|e| res = Err(e))
+            .is_err()
+    });
+    // check for remaining unmatched predicates
+    if let Some((_, op)) = found_it.peek().copied() {
+        return Err(predicate_error(
+            row,
+            format!("No predicate found for immediate predicate #{op}"),
+        ));
     }
-    Ok(())
+    res
 }
 
 fn search_imm_preds<'a>(
@@ -81,7 +73,7 @@ fn search_imm_preds<'a>(
     source: &'a str,
     patterns: &indexed::Patterns,
     step_offsets: &'a [StepOffset],
-) -> Vec<(usize, &'a str)> {
+) -> impl Iterator<Item = (usize, &'a str)> + 'a {
     // preserve byte offsets...
     let pattern = &patterns[PatternId::new(i)];
     let range = pattern.start_byte..pattern.end_byte;
@@ -89,17 +81,14 @@ fn search_imm_preds<'a>(
     let ops = ImmediatePredicates::OP.join("|");
     let re = format!("^[(]#({})[?]", ops);
     let re = regex::Regex::new(&re).unwrap();
-    // TODO build the regex injected names
 
     // occurrences, in source order, of immediate predicates in this pattern
-    let found: Vec<(usize, &str)> = (step_offsets.iter().enumerate())
-        .filter(|(_, so)| range.contains(&so.byte_offset))
+    (step_offsets.iter().enumerate())
+        .filter(move |(_, so)| range.contains(&so.byte_offset))
         .filter_map(move |(idx, so)| {
             let cap = re.captures(&source[so.byte_offset as usize..])?;
             Some((idx, cap.get(1).unwrap().as_str()))
         })
-        .collect();
-    found
 }
 
 /// The immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) computed for a

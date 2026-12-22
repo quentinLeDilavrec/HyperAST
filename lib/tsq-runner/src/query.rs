@@ -17,6 +17,7 @@ use crate::indexed::MappedPatternId;
 use crate::indexed::StepId;
 use crate::pattern::PatternEntry;
 use crate::predicate::GeneralPredicates;
+use crate::predicate::QueryPredicate;
 use crate::predicate::{
     PerPatternBuilder, PropertyPredicates, PropertySettings, TextPredicateCaptures,
 };
@@ -162,7 +163,7 @@ struct CorePredicatesBuilder<'a> {
     text_predicates: TextPredicateCaptures,
     property_predicates: PropertyPredicates,
     property_settings: PropertySettings,
-    general_predicates: GeneralPredicates,
+    other_predicates: Vec<Vec<QueryPredicate>>,
     /// `rows[i]` is the source row of pattern `i`, for error messages.
     rows: Vec<usize>,
 }
@@ -178,7 +179,7 @@ impl<'a> CorePredicatesBuilder<'a> {
         let mut text_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
         let mut property_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
         let mut property_settings_vec = PerPatternBuilder::with_patt_count(pattern_count);
-        let mut general_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
+        let mut other_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
 
         // Build a vector of strings to store the capture names.
         for i in 0..capture_count {
@@ -190,6 +191,7 @@ impl<'a> CorePredicatesBuilder<'a> {
                 let name = std::slice::from_raw_parts(name, length as usize);
                 let name = std::str::from_utf8_unchecked(name);
                 capture_names.push(name);
+                // TODO store those names in our own memory to avoid leaking the query
             }
         }
 
@@ -251,7 +253,7 @@ impl<'a> CorePredicatesBuilder<'a> {
             text_predicates_vec.prep();
             property_predicates_vec.prep();
             property_settings_vec.prep();
-            general_predicates_vec.prep();
+            other_predicates_vec.prep();
             for p in predicate_steps.split(|s| s.type_ == TYPE_DONE) {
                 if p.is_empty() {
                     continue;
@@ -404,6 +406,7 @@ impl<'a> CorePredicatesBuilder<'a> {
                                     ),
                                 ));
                             }
+                            // TODO directly box string values
                             values.push(string_values[arg.value_id as usize]);
                         }
                         let p1 = super::indexed::CaptureId::new(p[1].value_id);
@@ -411,6 +414,7 @@ impl<'a> CorePredicatesBuilder<'a> {
                             p1,
                             values
                                 .iter()
+                                // TODO do the boxing earlier to avoid reconstructing the vec
                                 .map(|x| (*x).to_string().into())
                                 .collect::<Vec<_>>()
                                 .into(),
@@ -418,7 +422,7 @@ impl<'a> CorePredicatesBuilder<'a> {
                         ));
                     }
 
-                    _ => general_predicates_vec.push(crate::predicate::QueryPredicate {
+                    _ => other_predicates_vec.push(crate::predicate::QueryPredicate {
                         operator: operator_name.to_string().into(),
                         args: p[1..]
                             .iter()
@@ -438,7 +442,7 @@ impl<'a> CorePredicatesBuilder<'a> {
         }
 
         let text_predicates = text_predicates_vec.build();
-        let general_predicates = general_predicates_vec.build();
+        let other_predicates = other_predicates_vec.acc_build();
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
         Ok(CorePredicatesBuilder {
@@ -449,7 +453,7 @@ impl<'a> CorePredicatesBuilder<'a> {
             text_predicates,
             property_predicates,
             property_settings,
-            general_predicates,
+            other_predicates,
             rows,
         })
     }
@@ -469,15 +473,9 @@ impl<'a> CorePredicatesBuilder<'a> {
         };
 
         // Patterns are processed in order: the recorded calls are indexed by
-        // pattern through `self.general_predicates`
-        // TODO rename CorePredicatesBuilder::general_predicates to other_predicates
-        for (i, (predicates, row)) in self
-            .general_predicates
-            .iter_mut()
-            .zip(&self.rows)
-            .enumerate()
-        {
-            // TODO take general_predicates that are actually immediate
+        // pattern through `self.other_predicates`
+        for (i, (predicates, row)) in self.other_predicates.iter_mut().zip(&self.rows).enumerate() {
+            // TODO take other_predicates that are actually immediate
             // predicates.extract_if(.., |_| true);
             crate::immediate_preds::compute_immediate_preds(
                 i,
@@ -504,7 +502,7 @@ impl<'a> CorePredicatesBuilder<'a> {
             text_predicates: self.text_predicates,
             property_predicates: self.property_predicates,
             property_settings: self.property_settings,
-            general_predicates: self.general_predicates,
+            general_predicates: GeneralPredicates::from_vec(self.other_predicates),
         }
     }
 }
@@ -592,6 +590,7 @@ impl Query {
             enabled_pattern_map,
             enabled_pattern_count,
         };
+
         for (s, i) in immediate_pred_steps {
             query.steps.set_immediate_pred(s, i as u32);
         }

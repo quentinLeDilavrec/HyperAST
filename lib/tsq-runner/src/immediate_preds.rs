@@ -35,38 +35,23 @@ pub(crate) fn compute_immediate_preds(
     source: &str,
     patterns: &indexed::Patterns,
     step_offsets: &[StepOffset],
-    general_predicates: std::slice::IterMut<'_, QueryPredicate>,
+    other_predicates: &mut Vec<QueryPredicate>,
     row: usize,
     immediate_predicates: &mut ImmediatePredicates,
 ) -> Result<(), QueryError> {
-    let source = comment_lines_removed(source); // preserve byte offsets...
-    let pattern = &patterns[PatternId::new(i)];
-    let range = pattern.start_byte..pattern.end_byte;
-    // ...to enable simple regex matching without accidentally matching in comments
-    let ops = ImmediatePredicates::OP.join("|");
-    let re = format!("^[(]#({})[?]", ops);
-    let re = regex::Regex::new(&re).unwrap();
-    // TODO build the regex injected names
-
-    // occurrences, in source order, of immediate predicates in this pattern
-    let found: Vec<(usize, &str)> = (step_offsets.iter().enumerate())
-        .filter(|(_, so)| range.contains(&so.byte_offset))
-        .filter_map(|(idx, so)| {
-            let cap = re.captures(&source[so.byte_offset as usize..])?;
-            Some((idx, cap.get(1).unwrap().as_str()))
-        })
-        .collect();
+    let source = comment_lines_removed(source);
+    let found = search_imm_preds(i, &source, patterns, step_offsets);
 
     // termination:
     // - monotonic over found and general predicates,
     // - terminating successfully when found is exhausted
-    let mut general_predicates = general_predicates.peekable();
     let mut found = found.into_iter().peekable();
+    let mut other_predicates = other_predicates.iter_mut().peekable();
     loop {
         let Some((idx, op)) = found.peek().copied() else {
             break; // terminate
         };
-        let Some(qp) = general_predicates.peek() else {
+        let Some(qp) = other_predicates.peek() else {
             return Err(predicate_error(
                 row,
                 format!("No predicate found for immediate predicate #{op}"),
@@ -74,9 +59,9 @@ pub(crate) fn compute_immediate_preds(
         };
         let call = &qp.operator;
         let qp = if call.as_ref() != format!("{op}?") {
-            general_predicates.next(); // monotonic advance
+            other_predicates.next(); // monotonic advance
             continue;
-        } else if let Some(qp) = general_predicates.next() {
+        } else if let Some(qp) = other_predicates.next() {
             // monotonic advance
             found.next(); // monotonic advance
             qp
@@ -89,6 +74,32 @@ pub(crate) fn compute_immediate_preds(
         immediate_predicates.push(target, row, op, &qp.args)?;
     }
     Ok(())
+}
+
+fn search_imm_preds<'a>(
+    i: usize,
+    source: &'a str,
+    patterns: &indexed::Patterns,
+    step_offsets: &'a [StepOffset],
+) -> Vec<(usize, &'a str)> {
+    // preserve byte offsets...
+    let pattern = &patterns[PatternId::new(i)];
+    let range = pattern.start_byte..pattern.end_byte;
+    // ...to enable simple regex matching without accidentally matching in comments
+    let ops = ImmediatePredicates::OP.join("|");
+    let re = format!("^[(]#({})[?]", ops);
+    let re = regex::Regex::new(&re).unwrap();
+    // TODO build the regex injected names
+
+    // occurrences, in source order, of immediate predicates in this pattern
+    let found: Vec<(usize, &str)> = (step_offsets.iter().enumerate())
+        .filter(|(_, so)| range.contains(&so.byte_offset))
+        .filter_map(move |(idx, so)| {
+            let cap = re.captures(&source[so.byte_offset as usize..])?;
+            Some((idx, cap.get(1).unwrap().as_str()))
+        })
+        .collect();
+    found
 }
 
 /// The immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) computed for a

@@ -56,10 +56,8 @@ pub type Precomps = u16;
 pub struct Query {
     // captures: SymbolTable,
     // predicate_values: SymbolTable,
-    // capture_quantifiers: utils::Array<CaptureQuantifiers>,
     steps: indexed::Steps,
     pattern_map: indexed::PatternMap,
-    // predicate_steps: utils::Array<ffi::TSQueryPredicateStep>,
     patterns: indexed::Patterns,
     step_offsets: Vec<step::StepOffset>,
     negated_fields: indexed::NegatedFields,

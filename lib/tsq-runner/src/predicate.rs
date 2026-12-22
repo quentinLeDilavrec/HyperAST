@@ -3,32 +3,20 @@ use std::fmt::Debug;
 use super::TextPredicateCapture;
 
 /// [`PerPattern`] Builder
-pub struct PerPatternBuilder<P> {
+pub struct PerPatternBuilder<P, Acc = Box<[P]>> {
     curr: Option<Vec<P>>,
-    acc: Vec<Box<[P]>>,
+    acc: Vec<Acc>,
 }
 
-impl<P> PerPatternBuilder<P> {
+impl<P, Acc> PerPatternBuilder<P, Acc> {
     pub fn with_patt_count(pat_count: usize) -> Self {
         Self {
             curr: None,
             acc: Vec::with_capacity(pat_count),
         }
     }
-    pub fn prep(&mut self) {
-        if let Some(curr) = self.curr.take() {
-            self.acc.push(curr.into());
-        }
-        self.curr = Some(vec![])
-    }
     pub fn push(&mut self, value: P) {
         self.curr.as_mut().unwrap().push(value)
-    }
-    pub fn build(mut self) -> PerPattern<P> {
-        if let Some(curr) = self.curr.take() {
-            self.acc.push(curr.into());
-        }
-        PerPattern(self.acc.into())
     }
 
     #[allow(unused)] // TODO
@@ -37,9 +25,31 @@ impl<P> PerPatternBuilder<P> {
     }
 }
 
+impl<P, Acc: From<Vec<P>>> PerPatternBuilder<P, Acc> {
+    pub fn prep(&mut self) {
+        if let Some(curr) = self.curr.take() {
+            self.acc.push(curr.into());
+        }
+        self.curr = Some(vec![])
+    }
+    pub(crate) fn acc_build(mut self) -> Vec<Acc> {
+        if let Some(curr) = self.curr.take() {
+            self.acc.push(curr.into());
+        }
+        self.acc
+    }
+}
+
+impl<P> PerPatternBuilder<P> {
+    pub fn build(self) -> PerPattern<P> {
+        PerPattern(self.acc_build().into())
+    }
+}
+
 /// Efficiently packs/indexes elements P per PatternId
 #[derive(Debug)]
 pub struct PerPattern<P>(Box<[Box<[P]>]>);
+
 pub type TextPredicateCaptures = PerPattern<TextPredicateCapture>;
 pub type GeneralPredicates = PerPattern<QueryPredicate>;
 pub type PropertyPredicates = PerPattern<(tree_sitter::QueryProperty, IsPositive)>;
@@ -76,6 +86,16 @@ impl<P: Debug> PerPattern<P> {
         self.0
             .iter_mut()
             .for_each(|x| assert!(x.is_empty(), "{:?}", x))
+    }
+
+    pub(crate) fn from_vec(preds: Vec<Vec<P>>) -> Self {
+        PerPattern(
+            preds
+                .into_iter()
+                .map(|x| x.into_boxed_slice())
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        )
     }
 }
 

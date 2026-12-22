@@ -10,14 +10,15 @@ use crate::Query;
 use crate::QueryError;
 use crate::TextPredicateCapture;
 use crate::ffi;
+use crate::immediate_preds::ImmediatePredicates;
 use crate::indexed;
 use crate::indexed::CaptureId;
 use crate::indexed::MappedPatternId;
 use crate::indexed::StepId;
 use crate::pattern::PatternEntry;
+use crate::predicate::GeneralPredicates;
 use crate::predicate::{
-    GeneralPredicates, ImmediateTextPredicate, PerPatternBuilder, PropertyPredicates,
-    PropertySettings, TextPredicateCaptures,
+    PerPatternBuilder, PropertyPredicates, PropertySettings, TextPredicateCaptures,
 };
 use crate::predicate_error;
 use crate::step::StepOffset;
@@ -122,7 +123,7 @@ impl CoreQuery {
 /// Owning wrapper around the raw query, freed with `ts_query_delete` on drop.
 ///
 /// Invariant: `self.0` is a valid, fully initialized `ffi::TSQuery` (see the
-/// layout checks in `ffi_extra`). `CorePredicates::from_query` deliberately
+/// layout checks in `ffi_extra`). `CorePredicatesBuilder::build` deliberately
 /// leaks it with `std::mem::forget` so that the `'static` capture names keep
 /// pointing at valid memory.
 struct TSQueryDrop(*mut ffi::TSQuery);
@@ -144,18 +145,31 @@ struct CorePredicates {
     property_predicates: PropertyPredicates,
     property_settings: PropertySettings,
     general_predicates: GeneralPredicates,
-    immediate_predicates: Vec<ImmediateTextPredicate>,
-    /// Steps of the query that must be marked to run an immediate predicate.
-    immediate_pred_steps: Vec<(StepId, usize)>,
 }
 
-impl CorePredicates {
-    fn from_query(
-        ptr: TSQueryDrop,
-        source: &str,
-        patterns: &indexed::Patterns,
-        step_offsets: &[StepOffset],
-    ) -> Result<Self, QueryError> {
+/// Builds the [`CorePredicates`] of a query.
+///
+/// Parsing happens in [`CorePredicatesBuilder::new`], which records the
+/// immediate predicate calls of each pattern so that they can be compiled
+/// later, as an opt-in step ([`CorePredicatesBuilder::compute_immediate_predicates`]),
+/// before [`CorePredicatesBuilder::build`] produces the final
+/// [`CorePredicates`].
+struct CorePredicatesBuilder<'a> {
+    ptr: TSQueryDrop,
+    source: &'a str,
+    capture_names: Vec<&'static str>,
+    capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
+    text_predicates: TextPredicateCaptures,
+    property_predicates: PropertyPredicates,
+    property_settings: PropertySettings,
+    general_predicates: GeneralPredicates,
+    /// `rows[i]` is the source row of pattern `i`, for error messages.
+    rows: Vec<usize>,
+}
+
+impl<'a> CorePredicatesBuilder<'a> {
+    /// Parses the predicates of the query out of the raw `TSQuery`.
+    fn new(ptr: TSQueryDrop, source: &'a str) -> Result<Self, QueryError> {
         let string_count = unsafe { ffi::ts_query_string_count(ptr.0) };
         let capture_count = unsafe { ffi::ts_query_capture_count(ptr.0) };
         let pattern_count = unsafe { ffi::ts_query_pattern_count(ptr.0) as usize };
@@ -165,8 +179,6 @@ impl CorePredicates {
         let mut property_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
         let mut property_settings_vec = PerPatternBuilder::with_patt_count(pattern_count);
         let mut general_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
-        let mut immediate_predicates = vec![];
-        let mut immediate_pred_steps = vec![];
 
         // Build a vector of strings to store the capture names.
         for i in 0..capture_count {
@@ -207,6 +219,7 @@ impl CorePredicates {
             .collect::<Vec<_>>();
 
         // Build a vector of predicates for each pattern.
+        let mut rows = Vec::with_capacity(pattern_count);
         for i in 0..pattern_count {
             let predicate_steps = unsafe {
                 let mut length = 0u32;
@@ -233,12 +246,12 @@ impl CorePredicates {
             const TYPE_DONE: T = ffi::TSQueryPredicateStepTypeDone;
             const TYPE_CAPTURE: T = ffi::TSQueryPredicateStepTypeCapture;
             const TYPE_STRING: T = ffi::TSQueryPredicateStepTypeString;
+            rows.push(row);
 
             text_predicates_vec.prep();
             property_predicates_vec.prep();
             property_settings_vec.prep();
             general_predicates_vec.prep();
-            let mut immediate_matches_calls = vec![];
             for p in predicate_steps.split(|s| s.type_ == TYPE_DONE) {
                 if p.is_empty() {
                     continue;
@@ -404,19 +417,7 @@ impl CorePredicates {
                             is_positive,
                         ));
                     }
-                    "EQ?" | "NOT-EQ?" | "MATCH?" | "ANY?" => {
-                        if p.len() != 2 || p[1].type_ != TYPE_STRING {
-                            return Err(predicate_error(
-                                row,
-                                format!(
-                                    "#{operator_name} expects exactly one string argument, got {} argument(s)",
-                                    p.len() - 1
-                                ),
-                            ));
-                        }
-                        let p1 = string_values[p[1].value_id as usize].to_string();
-                        immediate_matches_calls.push((operator_name, p1));
-                    }
+
                     _ => general_predicates_vec.push(crate::predicate::QueryPredicate {
                         operator: operator_name.to_string().into(),
                         args: p[1..]
@@ -434,39 +435,77 @@ impl CorePredicates {
                     }),
                 }
             }
-
-            crate::immediate_preds::compute_immediate_preds(
-                i,
-                source,
-                patterns,
-                step_offsets,
-                immediate_matches_calls,
-                row,
-                &mut immediate_predicates,
-                &mut immediate_pred_steps,
-            )?;
-            // property_predicates_vec.push(property_predicates.into());
-            // property_settings_vec.push(property_settings.into());
-            // general_predicates_vec.push(general_predicates.into());
         }
 
         let text_predicates = text_predicates_vec.build();
         let general_predicates = general_predicates_vec.build();
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
-        // Deliberately leak the underlying `TSQuery` so the `'static` capture
-        // names keep pointing at valid memory (see `TSQueryDrop`).
-        std::mem::forget(ptr);
-        Ok(CorePredicates {
+        Ok(CorePredicatesBuilder {
+            ptr,
+            source,
             capture_names,
             capture_quantifiers_vec,
             text_predicates,
             property_predicates,
             property_settings,
             general_predicates,
-            immediate_predicates,
-            immediate_pred_steps,
+            rows,
         })
+    }
+
+    /// Compiles the immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) from
+    /// the calls recorded by [`Self::new`], attaching each to the step it
+    /// applies to. Immediate predicates are opt-in: skip this method to build
+    /// the [`CorePredicates`] without them.
+    fn compute_immediate_predicates(
+        &mut self,
+        patterns: &indexed::Patterns,
+        step_offsets: &[StepOffset],
+    ) -> Result<ImmediatePredicates, QueryError> {
+        let mut result = ImmediatePredicates {
+            predicates: vec![],
+            steps: vec![],
+        };
+
+        // Patterns are processed in order: the recorded calls are indexed by
+        // pattern through `self.general_predicates`
+        // TODO rename CorePredicatesBuilder::general_predicates to other_predicates
+        for (i, (predicates, row)) in self
+            .general_predicates
+            .iter_mut()
+            .zip(&self.rows)
+            .enumerate()
+        {
+            // TODO take general_predicates that are actually immediate
+            // predicates.extract_if(.., |_| true);
+            crate::immediate_preds::compute_immediate_preds(
+                i,
+                self.source,
+                patterns,
+                step_offsets,
+                predicates,
+                *row,
+                &mut result,
+            )?;
+        }
+        Ok(result)
+    }
+
+    /// Consumes the builder and returns the [`CorePredicates`].
+    fn build(self) -> CorePredicates {
+        // TODO avoid leaking entire query just for a few str, safe but wasteful
+        // Deliberately leak the underlying `TSQuery` so the `'static` capture
+        // names keep pointing at valid memory (see `TSQueryDrop`).
+        std::mem::forget(self.ptr);
+        CorePredicates {
+            capture_names: self.capture_names,
+            capture_quantifiers_vec: self.capture_quantifiers_vec,
+            text_predicates: self.text_predicates,
+            property_predicates: self.property_predicates,
+            property_settings: self.property_settings,
+            general_predicates: self.general_predicates,
+        }
     }
 }
 
@@ -502,6 +541,11 @@ impl Query {
             wildcard_root_pattern_count,
         } = core;
 
+        let mut builder = CorePredicatesBuilder::new(TSQueryDrop(ptr), source)?;
+        let ImmediatePredicates {
+            predicates: immediate_predicates,
+            steps: immediate_pred_steps,
+        } = builder.compute_immediate_predicates(&patterns, &step_offsets)?;
         let CorePredicates {
             capture_names,
             capture_quantifiers_vec,
@@ -509,9 +553,7 @@ impl Query {
             property_predicates,
             property_settings,
             general_predicates,
-            immediate_predicates,
-            immediate_pred_steps,
-        } = CorePredicates::from_query(TSQueryDrop(ptr), source, &patterns, &step_offsets)?;
+        } = builder.build();
 
         let mut enabled_pattern_map = vec![];
         let mut enabled_pattern_count = MappedPatternId(0);

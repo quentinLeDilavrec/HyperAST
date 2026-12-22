@@ -66,7 +66,7 @@ pub struct Query {
     language: *const ffi::TSLanguage,
     wildcard_root_pattern_count: MappedPatternId,
 
-    capture_names: Vec<&'static str>,
+    capture_names: Vec<std::rc::Rc<str>>,
     capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
     text_predicates: predicate::TextPredicateCaptures,
     property_predicates: predicate::PropertyPredicates,

@@ -24,7 +24,6 @@ use crate::predicate::{
 use crate::predicate_error;
 use crate::step::StepOffset;
 use crate::utils::Array;
-use crate::utils::ArrayStr;
 use crate::utils::SafeUpcast;
 
 /// Intermediate representation of the raw `TSQuery` layout, using the same
@@ -140,7 +139,7 @@ impl Drop for TSQueryDrop {
 /// capture names and quantifiers plus the compiled predicate lists, using the
 /// same types as [`Query`] so that [`Query::new`] only has to destructure it.
 struct CorePredicates {
-    capture_names: Vec<&'static str>,
+    capture_names: Vec<std::rc::Rc<str>>,
     capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
     text_predicates: TextPredicateCaptures,
     property_predicates: PropertyPredicates,
@@ -156,9 +155,8 @@ struct CorePredicates {
 /// before [`CorePredicatesBuilder::build`] produces the final
 /// [`CorePredicates`].
 struct CorePredicatesBuilder<'a> {
-    ptr: TSQueryDrop,
     source: &'a str,
-    capture_names: Vec<&'static str>,
+    capture_names: Vec<std::rc::Rc<str>>,
     capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
     text_predicates: TextPredicateCaptures,
     property_predicates: PropertyPredicates,
@@ -174,7 +172,7 @@ impl<'a> CorePredicatesBuilder<'a> {
         let string_count = unsafe { ffi::ts_query_string_count(ptr.0) };
         let capture_count = unsafe { ffi::ts_query_capture_count(ptr.0) };
         let pattern_count = unsafe { ffi::ts_query_pattern_count(ptr.0) as usize };
-        let mut capture_names = Vec::with_capacity(capture_count as usize);
+        let mut capture_names = Vec::<&str>::with_capacity(capture_count as usize);
         let mut capture_quantifiers_vec = Vec::with_capacity(pattern_count as usize);
         let mut text_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
         let mut property_predicates_vec = PerPatternBuilder::with_patt_count(pattern_count);
@@ -191,7 +189,6 @@ impl<'a> CorePredicatesBuilder<'a> {
                 let name = std::slice::from_raw_parts(name, length as usize);
                 let name = std::str::from_utf8_unchecked(name);
                 capture_names.push(name);
-                // TODO store those names in our own memory to avoid leaking the query
             }
         }
 
@@ -406,18 +403,16 @@ impl<'a> CorePredicatesBuilder<'a> {
                                     ),
                                 ));
                             }
-                            // TODO directly box string values
-                            values.push(string_values[arg.value_id as usize]);
+                            values.push(
+                                string_values[arg.value_id as usize]
+                                    .to_string()
+                                    .into_boxed_str(),
+                            );
                         }
                         let p1 = super::indexed::CaptureId::new(p[1].value_id);
                         text_predicates_vec.push(TextPredicateCapture::AnyString(
                             p1,
-                            values
-                                .iter()
-                                // TODO do the boxing earlier to avoid reconstructing the vec
-                                .map(|x| (*x).to_string().into())
-                                .collect::<Vec<_>>()
-                                .into(),
+                            values.into_boxed_slice(),
                             is_positive,
                         ));
                     }
@@ -445,8 +440,17 @@ impl<'a> CorePredicatesBuilder<'a> {
         let other_predicates = other_predicates_vec.acc_build();
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
+        let capture_names: Vec<std::rc::Rc<str>> =
+            capture_names.into_iter().fold(vec![], |mut acc, n| {
+                if let Some(n) = acc.iter().find(|p| p.as_ref() == n) {
+                    acc.push(n.clone());
+                } else {
+                    acc.push(n.into());
+                }
+                acc
+            });
+        drop(ptr);
         Ok(CorePredicatesBuilder {
-            ptr,
             source,
             capture_names,
             capture_quantifiers_vec,
@@ -488,10 +492,6 @@ impl<'a> CorePredicatesBuilder<'a> {
 
     /// Consumes the builder and returns the [`CorePredicates`].
     fn build(self) -> CorePredicates {
-        // TODO avoid leaking entire query just for a few str, safe but wasteful
-        // Deliberately leak the underlying `TSQuery` so the `'static` capture
-        // names keep pointing at valid memory (see `TSQueryDrop`).
-        std::mem::forget(self.ptr);
         CorePredicates {
             capture_names: self.capture_names,
             capture_quantifiers_vec: self.capture_quantifiers_vec,
@@ -617,7 +617,11 @@ impl Query {
             let mut q = Self::new(source, language.clone())?;
             let mut capture_map = vec![];
             for c in q.capture_names {
-                if let Some(i) = query.capture_names.iter().position(|x| x == c) {
+                if let Some(i) = query
+                    .capture_names
+                    .iter()
+                    .position(|x| x.as_ref() == c.as_ref())
+                {
                     capture_map.push(CaptureId::new(num::cast(i).unwrap()));
                 } else {
                     capture_map.push(CaptureId::new(
@@ -783,7 +787,7 @@ impl Query {
     pub fn capture_index_for_name(&self, name: &str) -> Option<CaptureId> {
         self.capture_names
             .iter()
-            .position(|x| x == name)
+            .position(|x| x.as_ref() == name)
             .map(|i| CaptureId::new(i as u32))
     }
 
@@ -796,8 +800,8 @@ impl Query {
     }
 
     /// Name of capture `i` (without the leading `@`).
-    pub fn capture_name(&self, i: CaptureId) -> &'static str {
-        self.capture_names[i.to_usize()]
+    pub fn capture_name(&self, i: CaptureId) -> &str {
+        self.capture_names[i.to_usize()].as_ref()
     }
 }
 

@@ -438,11 +438,8 @@ pub mod tsg_impl {
             &self,
             index: usize,
         ) -> impl std::ops::Index<usize, Output = tree_sitter::CaptureQuantifier> {
-            let index = (self.query.enabled_pattern_map)
-                .iter()
-                .position(|x| x.to_usize() == index)
-                .unwrap();
-            self.query.capture_quantifiers(index)
+            let index = self.query.enabled_pattern_map().resolve(index).unwrap();
+            self.query.capture_quantifiers(index.to_usize())
         }
 
         fn capture_names(&self) -> &[&str] {

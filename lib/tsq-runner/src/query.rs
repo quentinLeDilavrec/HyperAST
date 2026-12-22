@@ -13,6 +13,7 @@ use crate::ffi;
 use crate::immediate_preds::ImmediatePredicates;
 use crate::indexed;
 use crate::indexed::CaptureId;
+use crate::indexed::EnabledPatternMap;
 use crate::indexed::MappedPatternId;
 use crate::indexed::StepId;
 use crate::pattern::PatternEntry;
@@ -549,23 +550,7 @@ impl Query {
             general_predicates,
         } = builder.build();
 
-        let mut enabled_pattern_map = vec![];
-        let mut enabled_pattern_count = MappedPatternId(0);
-        for i in 0..patterns.len() {
-            let i = PatternId::new(i);
-            assert_ne!(patterns[i].steps.length, StepId::new(0));
-            if patterns[i].is_empty() {
-                enabled_pattern_map.push(MappedPatternId(u16::MAX));
-                continue;
-            }
-            enabled_pattern_map.push(MappedPatternId(
-                pattern_map
-                    .iter()
-                    .position(|x| x.pattern_index == i)
-                    .expect("otherwise put u16::MAX?") as u16,
-            ));
-            enabled_pattern_count.inc();
-        }
+        let enabled_pattern_map = indexed::EnabledPatternMap::new(&patterns, &pattern_map);
         let mut query = Query {
             steps,
             pattern_map,
@@ -584,7 +569,6 @@ impl Query {
             precomputed_patterns: Default::default(),
             used_precomputed: Default::default(),
             enabled_pattern_map,
-            enabled_pattern_count,
         };
 
         for (s, i) in immediate_pred_steps {
@@ -736,10 +720,16 @@ impl Query {
         self.patterns.len()
     }
 
+    /// Position of each pattern in the pattern map, `u16::MAX` meaning disabled,
+    /// indexed by [`PatternId`] (offset).
+    pub fn enabled_pattern_map(&self) -> &EnabledPatternMap {
+        &self.enabled_pattern_map
+    }
+
     /// Number of patterns that are not disabled, see [`Query::disable_pattern`]
     /// and [`Query::with_one_pattern_enabled`].
     pub fn enabled_pattern_count(&self) -> usize {
-        self.enabled_pattern_count.0 as usize
+        self.enabled_pattern_map.count().0 as usize
     }
 
     /// Number of enabled patterns whose root is a wildcard (e.g. `(_)`).
@@ -763,7 +753,7 @@ impl Query {
     /// Note: without considering disabled patterns, the pattern id could be used,
     /// but predicates at the top of the query create empty patterns, so it would not be dense.
     pub fn enabled_pattern_index(&self, pid: PatternId) -> Option<MappedPatternId> {
-        let i = self.enabled_pattern_map[pid.to_usize()];
+        let i = self.enabled_pattern_map[pid];
         if i.present() {
             debug_assert!(self.pattern_map[i].pattern_index == pid);
             Some(i)
@@ -806,19 +796,19 @@ impl Query {
 }
 
 impl Query {
-    /// Checks the invariants tying together `pattern_map`, `enabled_pattern_map`,
-    /// `enabled_pattern_count` and `wildcard_root_pattern_count`:
+    /// Checks the invariants tying together `pattern_map`, `enabled_pattern_map`
+    /// and `wildcard_root_pattern_count`:
     ///
     /// - `enabled_pattern_map` has one slot per pattern, `u16::MAX` meaning disabled,
     ///   the other slots are the *position* of the pattern in `pattern_map`;
     /// - `pattern_map` contains exactly the enabled patterns, each once, none of them empty;
-    /// - `enabled_pattern_count` is the number of enabled patterns;
+    /// - [`EnabledPatternMap::count`] is the number of enabled patterns;
     /// - the first `wildcard_root_pattern_count` entries of `pattern_map` are exactly the
     ///   wildcard rooted patterns.
     pub(crate) fn check_invariants(&self) -> Result<(), String> {
         let is_wild =
             |e: &PatternEntry| self.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL;
-        let enabled = self.enabled_pattern_count;
+        let enabled = self.enabled_pattern_map.count();
         if self.enabled_pattern_map.len() != self.patterns.len() {
             return Err(format!(
                 "enabled_pattern_map has {} slots for {} patterns",
@@ -895,18 +885,7 @@ impl Query {
                 break;
             }
         }
-        if self.enabled_pattern_map[pattern_index.to_usize()].present() {
-            log::trace!("{:?}", self.enabled_pattern_map);
-            self.enabled_pattern_count.dec();
-            let old = self.enabled_pattern_map[pattern_index.to_usize()];
-            self.enabled_pattern_map[pattern_index.to_usize()].disable();
-            for m in &mut self.enabled_pattern_map {
-                if m.present() && old < *m {
-                    assert_ne!(m.0, 0, "{:?}", pattern_index);
-                    m.dec();
-                }
-            }
-        }
+        self.enabled_pattern_map.disable(pattern_index);
         // Remove the given pattern from the pattern map. Its steps will still
         // be in the `steps` array, but they will never be read.
         self.pattern_map
@@ -940,12 +919,9 @@ impl Query {
             MappedPatternId(0)
         };
         let pattern = self.pattern_map.remove(i.0 as usize);
-        self.enabled_pattern_map[pattern.pattern_index.to_usize()] = MappedPatternId(0);
-        for pattern in self.pattern_map.drain(..) {
-            self.enabled_pattern_map[pattern.pattern_index.to_usize()].disable();
-        }
+        self.enabled_pattern_map
+            .set_only_one_enabled(pattern.pattern_index);
         self.pattern_map = indexed::PatternMap::new(pattern);
-        self.enabled_pattern_count = MappedPatternId(1);
         Ok(self)
     }
 

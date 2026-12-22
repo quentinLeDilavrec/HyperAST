@@ -121,7 +121,7 @@ impl Query {
         let mut ids = (self.precomputed_pattern_ids().iter().copied())
             .filter(|pid| self.enabled_pattern_index(*pid).is_some())
             .collect::<Vec<_>>();
-        ids.sort_by_key(|pid| self.enabled_pattern_map[pid.to_usize()]);
+        ids.sort_by_key(|pid| self.enabled_pattern_map[*pid]);
         ids
     }
 }

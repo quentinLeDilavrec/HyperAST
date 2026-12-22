@@ -566,13 +566,6 @@ impl PatternMap {
         self.0.remove(i)
     }
 
-    pub(crate) fn drain(
-        &mut self,
-        arg: std::ops::RangeFull,
-    ) -> impl Iterator<Item = crate::pattern::PatternEntry> {
-        self.0.drain(arg)
-    }
-
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut crate::pattern::PatternEntry> {
         self.0.iter_mut()
     }
@@ -630,6 +623,102 @@ impl Index<MappedPatternId> for PatternMap {
 
     fn index(&self, index: MappedPatternId) -> &Self::Output {
         &self.0[index.0 as usize]
+    }
+}
+
+/// One slot per [`PatternId`]; `DISABLED` means the pattern is disabled, the
+/// other values are the position of the pattern in [`PatternMap`].
+#[derive(Clone, Debug)]
+pub struct EnabledPatternMap {
+    slots: Vec<MappedPatternId>,
+    count: MappedPatternId,
+}
+
+impl EnabledPatternMap {
+    pub(crate) const DISABLED: MappedPatternId = MappedPatternId(u16::MAX);
+
+    /// One slot per pattern, the position of the pattern in `pattern_map`,
+    /// `DISABLED` for the empty (predicate-only) ones.
+    pub(crate) fn new(patterns: &Patterns, pattern_map: &PatternMap) -> Self {
+        let mut slots = vec![];
+        let mut count = MappedPatternId(0);
+        for i in 0..patterns.len() {
+            let i = PatternId::new(i);
+            assert_ne!(patterns[i].steps.length, StepId::new(0));
+            if patterns[i].is_empty() {
+                slots.push(Self::DISABLED);
+                continue;
+            }
+            slots.push(MappedPatternId(
+                pattern_map
+                    .iter()
+                    .position(|x| x.pattern_index == i)
+                    .expect("otherwise put u16::MAX?") as u16,
+            ));
+            count.inc();
+        }
+        Self { slots, count }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &MappedPatternId> {
+        self.slots.iter()
+    }
+
+    /// Number of enabled patterns.
+    pub(crate) fn count(&self) -> MappedPatternId {
+        self.count
+    }
+
+    pub(crate) fn slots(&self) -> &[MappedPatternId] {
+        &self.slots
+    }
+
+    /// Disables `pid` and shifts the position of the enabled patterns after it.
+    /// Disabling an already disabled pattern is a no-op.
+    pub(crate) fn disable(&mut self, pid: PatternId) {
+        if !self.slots[pid.to_usize()].present() {
+            return;
+        }
+        log::trace!("{:?}", self.slots);
+        self.count.dec();
+        let old = self.slots[pid.to_usize()];
+        self.slots[pid.to_usize()].disable();
+        for m in &mut self.slots {
+            if m.present() && old < *m {
+                assert_ne!(m.0, 0, "{:?}", pid);
+                m.dec();
+            }
+        }
+    }
+
+    /// Disables every pattern but `pid`, which keeps the position `0`.
+    pub(crate) fn set_only_one_enabled(&mut self, pid: PatternId) {
+        self.slots[pid.to_usize()] = MappedPatternId(0);
+        for (i, m) in self.slots.iter_mut().enumerate() {
+            if i != pid.to_usize() {
+                m.disable();
+            }
+        }
+        self.count = MappedPatternId(1);
+    }
+
+    pub fn resolve(&self, index: usize) -> Option<MappedPatternId> {
+        self.slots
+            .iter()
+            .position(|x| x.to_usize() == index)
+            .map(|i| MappedPatternId(i as u16))
+    }
+}
+
+impl Index<PatternId> for EnabledPatternMap {
+    type Output = MappedPatternId;
+
+    fn index(&self, index: PatternId) -> &Self::Output {
+        &self.slots[index.to_usize()]
     }
 }
 

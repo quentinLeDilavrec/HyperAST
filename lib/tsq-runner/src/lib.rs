@@ -76,8 +76,7 @@ pub struct Query {
     precomputed_patterns: Option<subpatterns::PrecomputedPatterns>,
     pub used_precomputed: Precomps,
     /// Maps [`PatternId`] (as offset) to [`MappedPatternId`].
-    pub enabled_pattern_map: Vec<MappedPatternId>,
-    enabled_pattern_count: MappedPatternId,
+    enabled_pattern_map: indexed::EnabledPatternMap,
 }
 
 unsafe impl Send for Query {}

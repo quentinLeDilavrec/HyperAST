@@ -24,8 +24,8 @@ impl Debug for Query {
             .field("immediate_predicates", &self.immediate_predicates)
             .field("precomputed_patterns", &self.precomputed_patterns)
             .field("used_precomputed", &self.used_precomputed)
-            .field("enabled_pattern_map", &self.enabled_pattern_map)
-            .field("enabled_pattern_count", &self.enabled_pattern_count)
+            .field("enabled_pattern_map", &self.enabled_pattern_map.slots())
+            .field("enabled_pattern_count", &self.enabled_pattern_map.count())
             .finish()
     }
 }

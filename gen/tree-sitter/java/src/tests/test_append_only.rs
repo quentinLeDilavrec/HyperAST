@@ -8,6 +8,7 @@ use crate::append_only::NodeIdentifier;
 use crate::append_only::SimpleStores;
 use crate::types::TStore;
 
+#[allow(unused)]
 fn run(text: &[u8]) {
     let (stores, id) = prepare(text);
 
@@ -49,13 +50,9 @@ macro_rules! parametrized_test {
     };
 }
 
-#[test]
-fn aaa() {}
-
 parametrized_test! { test_bij, text => {
         let (stores, id) = prepare(text.as_bytes());
         let res = hyperast::nodes::TextSerializer::new(&stores, id).to_string();
-        // println!("{}", res);
         assert_eq!(res, text);
     },
     CASE_1,

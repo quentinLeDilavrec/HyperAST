@@ -600,6 +600,14 @@ impl Query {
     /// but if you get close to those limits you might get difficult to debug issues.
     /// This implementation have more checks in place to avoid silent overflow.
     ///
+    /// The first source is compiled on the calling thread; the remaining ones
+    /// are compiled in parallel on a worker pool bounded by
+    /// [`std::thread::available_parallelism`]. Tree-sitter's query compiler
+    /// keeps no global state and static grammar languages are freely shareable,
+    /// so compiling chunks concurrently is safe. The results are merged back in
+    /// source order, so `big` behaves exactly like compiling the concatenated
+    /// sources.
+    ///
     /// WIP: only partially supported. Merging sources that use precomputed
     /// patterns hits a `todo!()`.
     pub fn big(
@@ -613,10 +621,13 @@ impl Query {
         };
         let mut byte_offset = s.len();
         let mut query = Self::new(s, language.clone())?;
-        for source in source {
-            let source = source.as_ref();
+        let sources: Vec<String> = source.map(|s| s.as_ref().to_owned()).collect();
+        for (mut q, source) in compile_sources_parallel(&sources, &language)?
+            .into_iter()
+            .zip(&sources)
+        {
+            let source = source.as_str();
             let step_offset = query.steps.count();
-            let mut q = Self::new(source, language.clone())?;
             let mut capture_map = vec![];
             for c in q.capture_names {
                 if let Some(i) = query
@@ -729,6 +740,56 @@ impl Query {
 
         Ok(query)
     }
+}
+
+/// Compiles every source with [`Query::new`] in parallel, bounded by the number
+/// of available cores, and returns the queries in source order.
+///
+/// This is safe because tree-sitter's query compiler has no global state (all
+/// compilation state lives in the per-query allocation being built) and, for
+/// the static grammars used here, `ts_language_copy` is a no-op returning the
+/// same pointer, so sharing the `Language` across threads is free.
+///
+/// `sources` is usually a flat slice, so according to the number of cores the
+/// chunks are compiled in batches of up to `available_parallelism` workers; the
+/// last batch may be smaller. Results are stored back into the caller-provided
+/// slots in order, so the merge in [`Query::big`] stays sequential.
+fn compile_sources_parallel(
+    sources: &[String],
+    language: &Language,
+) -> Result<Vec<Query>, QueryError> {
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(sources.len())
+        .max(1);
+    if workers == 1 {
+        return sources
+            .iter()
+            .map(|s| Query::new(s, language.clone()))
+            .collect();
+    }
+    let mut out: Vec<Option<Result<Query, QueryError>>> = sources.iter().map(|_| None).collect();
+    std::thread::scope(|scope| {
+        for (start, chunk) in sources.chunks(workers).enumerate() {
+            let handles: Vec<_> = chunk
+                .iter()
+                .enumerate()
+                .map(|(j, source)| {
+                    let language = language.clone();
+                    let i = start * workers + j;
+                    scope.spawn(move || (i, Query::new(source, language)))
+                })
+                .collect();
+            for handle in handles {
+                let (i, res) = handle.join().expect("compilation worker panicked");
+                out[i] = Some(res);
+            }
+        }
+    });
+    out.into_iter()
+        .map(|r| r.unwrap())
+        .collect::<Result<Vec<_>, _>>()
 }
 
 impl Query {

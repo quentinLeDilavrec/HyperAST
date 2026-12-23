@@ -128,6 +128,43 @@ fn big_matches_multiple_patterns_per_source() {
     assert_eq!(q.get_each_pat_start_byte(), expected_bytes);
 }
 
+/// Times compiling a query of `n` identical same-root patterns with
+/// `Query::new`, taking the minimum of `samples` runs after one warmup run.
+fn time_query_new(n: usize, samples: usize, lang: tsq_runner::Language) -> std::time::Duration {
+    let source = shared_identifier_chunks(n, 1).concat();
+    let _ = Query::new(&source, lang.clone()).unwrap(); // warmup
+    let mut best = std::time::Duration::MAX;
+    for _ in 0..samples {
+        let start = std::time::Instant::now();
+        let _ = Query::new(&source, lang.clone()).unwrap();
+        best = best.min(start.elapsed());
+    }
+    best
+}
+
+/// `Query::new` grows superlinearly with the number of patterns: tree-sitter's
+/// pattern-map insertion scans all previously inserted patterns with the same
+/// root symbol (plus a memmove of the array) for every new pattern, an O(N²)
+/// compile. Doubling the pattern count should therefore roughly quadruple the
+/// compile time; we assert it clearly beats the linear bound (2x), with a
+/// margin for timing noise.
+#[test]
+fn query_new_scales_superlinearly_with_pattern_count() {
+    const N: usize = 500;
+    const SAMPLES: usize = 3;
+    let t_n = time_query_new(N, SAMPLES, java());
+    let t_2n = time_query_new(2 * N, SAMPLES, java());
+    eprintln!("Query::new compile: t({N})={t_n:?}, t({})={t_2n:?}", 2 * N);
+    // Quadratic ⇒ t(2N) ≈ 4·t(N); linear ⇒ 2·t(N). 2.5 separates the two
+    // with a comfortable margin for timing noise.
+    assert!(
+        t_2n > t_n.mul_f32(2.5),
+        "query compilation should scale superlinearly with pattern count: \
+         t({N})={t_n:?}, t({})={t_2n:?}",
+        2 * N
+    );
+}
+
 #[test]
 fn big_matches_large_generated_query() {
     // A single `Query::new` compiles the whole query text at once, which is

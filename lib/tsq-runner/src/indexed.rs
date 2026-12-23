@@ -595,6 +595,17 @@ impl PatternMap {
         self.0.push(p);
     }
 
+    /// Restores the ordering invariant relied upon by `Query::pattern_map_search`
+    /// and `wildcard_root_pattern_count`: wildcard-rooted patterns first (stable),
+    /// then the others sorted by their root step's symbol (stable within equal
+    /// symbols). Only makes sense once the referenced steps are final.
+    pub(crate) fn sort_by_root_symbol(&mut self, steps: &Steps) {
+        self.0.sort_by_key(|e| {
+            let s = steps[e.step_index].symbol;
+            (if s == Symbol::WILDCARD_SYMBOL { 0 } else { 1 }, s.to_u16())
+        });
+    }
+
     pub(crate) fn get(&self, m: MappedPatternId) -> Option<&crate::pattern::PatternEntry> {
         self.0.get(m.0 as usize)
     }

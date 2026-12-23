@@ -25,6 +25,19 @@ fn match_captures(q: &Query, source: &str) -> Vec<(usize, usize, String)> {
     res
 }
 
+/// Splits `n` identical `(identifier) @cap` patterns into sources of `chunk`
+/// patterns each. All the chunks share the capture name `cap`.
+fn shared_identifier_chunks(n: usize, chunk: usize) -> Vec<String> {
+    let mut chunks = vec![];
+    let mut done = 0;
+    while done < n {
+        let len = chunk.min(n - done);
+        chunks.push("(identifier) @cap\n".repeat(len));
+        done += len;
+    }
+    chunks
+}
+
 #[test]
 fn big_matches_captures_from_all_sources_in_one_tree() {
     let a = "(identifier) @a";
@@ -65,4 +78,78 @@ fn big_matches_text_predicates_end_to_end() {
         match_captures(&q, source),
         match_captures(&reference, source)
     );
+}
+
+#[test]
+fn big_matches_multiple_patterns_per_source() {
+    // Several patterns per source, with the capture name `a` reused across
+    // sources: merging must remap capture ids, pattern ids, and start bytes.
+    let c0 = "(identifier) @a\n(string_literal) @s";
+    let c1 = "(class_declaration) @c";
+    let c2 = "(field_declaration) @a\n(decimal_integer_literal) @d";
+    let q = Query::big([c0, c1, c2].into_iter(), java()).unwrap();
+
+    let source = r#"class A { int x = 42; String s = "hi"; }"#;
+    // pattern 0 `(identifier) @a`: A, x, s; pattern 1 `(string_literal) @s`: "hi";
+    // pattern 2 `(class_declaration) @c`: the whole class;
+    // pattern 3 `(field_declaration) @a` (reuses capture `a`): the two fields;
+    // pattern 4 `(decimal_integer_literal) @d`: 42.
+    let expected = vec![
+        (0, 0, "A".into()),
+        (0, 0, "s".into()),
+        (0, 0, "x".into()),
+        (1, 1, "\"hi\"".into()),
+        (2, 2, source.into()),
+        (3, 0, "String s = \"hi\";".into()),
+        (3, 0, "int x = 42;".into()),
+        (4, 3, "42".into()),
+    ];
+    assert_eq!(match_captures(&q, source), expected);
+
+    // merging sources must behave like compiling the concatenated query
+    let reference = Query::new(&format!("{c0}\n{c1}\n{c2}"), java()).unwrap();
+    assert_eq!(
+        match_captures(&q, source),
+        match_captures(&reference, source)
+    );
+
+    // pattern start bytes are relative to the concatenated sources, in order
+    let joined = format!("{c0}{c1}{c2}");
+    let expected_bytes = [
+        "(identifier) @a",
+        "(string_literal) @s",
+        "(class_declaration) @c",
+        "(field_declaration) @a",
+        "(decimal_integer_literal) @d",
+    ]
+    .iter()
+    .map(|p| joined.find(p).unwrap())
+    .collect::<Vec<_>>();
+    assert_eq!(q.get_each_pat_start_byte(), expected_bytes);
+}
+
+#[test]
+fn big_matches_large_generated_query() {
+    // A single `Query::new` compiles the whole query text at once, which is
+    // O(N²) in the number of patterns (several seconds at N=3000 and growing
+    // quadratically). `Query::big` compiles each source separately and merges
+    // them, so it stays practical at sizes where `Query::new` becomes unusable.
+    const N: usize = 3000;
+    const CHUNK: usize = 300;
+    let chunks = shared_identifier_chunks(N, CHUNK);
+    let q = Query::big(chunks.iter().map(String::as_str), java()).unwrap();
+    assert_eq!(q.pattern_count(), N);
+    assert_eq!(q.enabled_pattern_count(), N);
+    assert_eq!(q.capture_count(), 1);
+    assert!(q.capture_index_for_name("cap").is_some());
+
+    let source = "class A { int x = 1; int y = 2; String s; }";
+    // identifiers: A, x, y, s; every one of the N patterns matches each of them
+    let ids = ["A", "x", "y", "s"];
+    let mut expected = vec![];
+    for p in 0..N {
+        expected.extend(ids.iter().map(|id| (p, 0, (*id).to_string())));
+    }
+    expected.sort();
+    assert_eq!(match_captures(&q, source), expected);
 }

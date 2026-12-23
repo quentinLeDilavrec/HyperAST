@@ -108,6 +108,18 @@ impl CoreQuery {
                 .all(|e| steps[e.step_index].symbol != crate::Symbol::WILDCARD_SYMBOL),
             "wildcard rooted patterns must come first"
         );
+        debug_assert!(
+            {
+                let mut prev = 0;
+                pattern_map.after(wildcard_root_pattern_count).all(|e| {
+                    let sym = steps[e.step_index].symbol.to_u16();
+                    let ok = sym >= prev;
+                    prev = sym;
+                    ok
+                })
+            },
+            "non-wildcard patterns must be sorted by root symbol for `pattern_map_search`'s binary search"
+        );
 
         CoreQuery {
             steps,
@@ -642,12 +654,12 @@ impl Query {
                 }
                 query.capture_quantifiers_vec.push(q);
             }
+            let pat_offset = query.patterns.len();
             query
                 .patterns
                 .extend(q.patterns, step_offset, num::cast(byte_offset).unwrap());
 
             {
-                let pat_offset = query.pattern_count() - 1;
                 for (i, mut p) in q.pattern_map.into_enumerate() {
                     if p.precomputed != 0 {
                         todo!()
@@ -686,7 +698,7 @@ impl Query {
             q.property_settings.check_empty();
             query.property_settings.extend(q.property_settings);
 
-            byte_offset = source.len();
+            byte_offset += source.len();
         }
 
         if query.precomputed_patterns.is_some() {
@@ -696,6 +708,19 @@ impl Query {
         if query.used_precomputed != 0 {
             todo!()
         }
+
+        // `Query::new` keeps `pattern_map` in the order required by
+        // `pattern_map_search`'s binary search (root symbol ascending, wildcard
+        // rooted patterns first). Concatenating compiled chunks breaks that
+        // order, so restore it now that all the steps are merged.
+        query.pattern_map.sort_by_root_symbol(&query.steps);
+        query.wildcard_root_pattern_count = MappedPatternId(
+            query
+                .pattern_map
+                .iter()
+                .take_while(|e| query.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
+                .count() as u16,
+        );
 
         // The `enabled_pattern_map` was built by `Self::new` for the first
         // source only; rebuild it now that all sources are merged.

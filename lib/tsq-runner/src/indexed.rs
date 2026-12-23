@@ -23,13 +23,6 @@ impl StateId {
 #[repr(transparent)]
 #[derive(PartialEq, Eq, Clone, Copy, PartialOrd, Debug, Hash)]
 pub(crate) struct StepId(pub(crate) u16);
-#[derive(PartialEq, Eq, Copy, Clone, Debug)]
-pub(crate) struct PredStepId(u16);
-impl PredStepId {
-    pub(super) fn new(i: u16) -> Self {
-        Self(i)
-    }
-}
 
 impl StepId {
     pub(crate) const NONE: Self = Self(u16::MAX);
@@ -109,7 +102,6 @@ impl Steps {
         let mut i = StepId::new(0);
         let mut j = StepId::new(num::cast(self.0.len()).unwrap());
         for s in steps.0 {
-            dbg!(i, j, s.alternative_index());
             let s = s.adapt(i, j);
             self.0.push(s);
             i.inc();

@@ -3,14 +3,12 @@ use std::fmt::Debug;
 use crate::PatternId;
 use crate::Precomps;
 use crate::indexed;
-use crate::indexed::PredStepId;
 use crate::indexed::StepId;
 use crate::utils::SafeUpcast;
 
 #[derive(Clone, Debug)]
 pub(crate) struct QueryPattern {
     pub(crate) steps: crate::Slice<StepId>,
-    predicate_steps: crate::Slice<indexed::PredStepId>,
     pub(crate) start_byte: u32,
     pub(crate) end_byte: u32,
     #[allow(dead_code)] // TODO
@@ -22,9 +20,6 @@ impl QueryPattern {
         self.steps.offset += offset;
         self.start_byte += byte_offset;
         self.end_byte += byte_offset;
-        if self.predicate_steps.length != PredStepId::new(0) {
-            todo!() // Not even sure if predicate_steps matter at this point
-        }
         self
     }
 
@@ -36,13 +31,8 @@ impl QueryPattern {
 impl From<&crate::ffi_extra::QueryPattern> for QueryPattern {
     fn from(value: &crate::ffi_extra::QueryPattern) -> Self {
         let f = |x| indexed::StepId::new(x as u16);
-        let g = |x| indexed::PredStepId::new(x as u16);
         Self {
             steps: super::Slice::new(f(value.steps.offset), f(value.steps.length)),
-            predicate_steps: super::Slice::new(
-                g(value.predicate_steps.offset),
-                g(value.predicate_steps.length),
-            ),
             start_byte: value.start_byte,
             end_byte: value.end_byte,
             is_non_local: value.is_non_local,

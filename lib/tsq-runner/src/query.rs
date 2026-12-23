@@ -582,8 +582,14 @@ impl Query {
     ///
     /// Captures with the same name are shared across sources.
     ///
-    /// WIP: only partially supported. Merging sources that use text predicates or
-    /// precomputed patterns hits a `todo!()`.
+    /// The main goal of this constructor is to circumvent limitations in
+    /// the tree-sitter query compiler, that we use internally.
+    /// For example steps are limited to 2^16, in itself by default we have similar limits,
+    /// but if you get close to those limits you might get difficult to debug issues.
+    /// This implementation have more checks in place to avoid silent overflow.
+    ///
+    /// WIP: only partially supported. Merging sources that use precomputed
+    /// patterns hits a `todo!()`.
     pub fn big(
         mut source: impl Iterator<Item = impl AsRef<str>>,
         language: Language,
@@ -690,6 +696,12 @@ impl Query {
         if query.used_precomputed != 0 {
             todo!()
         }
+
+        // The `enabled_pattern_map` was built by `Self::new` for the first
+        // source only; rebuild it now that all sources are merged.
+        query.enabled_pattern_map =
+            indexed::EnabledPatternMap::new(&query.patterns, &query.pattern_map);
+
         Ok(query)
     }
 }
@@ -1578,7 +1590,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Query::big yields 1 pattern instead of 2 when concatenating sources (WIP/bug)"]
     fn big_concatenates_patterns_and_captures() {
         let a = "(identifier) @a";
         let b = "(string_literal) @b";
@@ -1591,7 +1602,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Query::big hits a todo!() when merging text predicates (WIP)"]
     fn big_shares_capture_ids_by_name_and_remaps_predicates() {
         let q = Query::big(
             [

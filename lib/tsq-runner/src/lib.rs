@@ -9,8 +9,6 @@ const MAX_STEP_CAPTURE_COUNT: usize = 3;
 // #define MAX_NEGATED_FIELD_COUNT 8
 // #define MAX_STATE_PREDECESSOR_COUNT 256
 
-type SmallDepth = u16;
-
 mod display;
 mod helpers;
 mod immediate_preds;
@@ -33,12 +31,36 @@ pub use tree_sitter::Language;
 pub use tree_sitter::Point;
 pub use tree_sitter::QueryError;
 pub use tree_sitter::QueryErrorKind;
-pub(crate) use ts_private_bypass::*;
+pub use ts_private_bypass::TextPredicateCapture;
+pub(crate) use ts_private_bypass::predicate_error;
 
 pub use indexed::CaptureId;
 pub use indexed::MappedPatternId;
 pub use indexed::PatternId;
 pub use indexed::Symbol;
+
+// The `enabled_pattern_map()` accessor is always public, so `EnabledPatternMap`
+// must stay nameable without the `from_parts` feature.
+pub use indexed::EnabledPatternMap;
+
+/// Types used to build a [`Query`] from raw parts, instead of going through
+/// tree-sitter's own compiler (see [`Query::new`]). Only available with the
+/// `from_parts` feature, together with [`Query::from_parts`].
+#[cfg(feature = "from_parts")]
+pub mod from_parts_prelude {
+    pub use crate::immediate_preds::ImmediatePredicates;
+    pub use crate::indexed::NegatedFields;
+    pub use crate::indexed::PatternMap;
+    pub use crate::indexed::Patterns;
+    pub use crate::indexed::StepId;
+    pub use crate::indexed::Steps;
+    pub use crate::pattern::PatternEntry;
+    pub use crate::pattern::QueryPattern;
+    pub use crate::query::CorePredicates;
+    pub use crate::query::CoreQuery;
+    pub use crate::step::QueryStep;
+    pub use crate::step::StepOffset;
+}
 
 use std::borrow::Borrow;
 use std::collections::VecDeque;
@@ -52,7 +74,6 @@ pub use utils::ZeroSepArrayStrStatic;
 pub type Depth = u32;
 pub type Precomps = u16;
 
-#[derive(Clone)]
 pub struct Query {
     // captures: SymbolTable,
     // predicate_values: SymbolTable,
@@ -66,7 +87,7 @@ pub struct Query {
     language: *const ffi::TSLanguage,
     wildcard_root_pattern_count: MappedPatternId,
 
-    capture_names: Vec<std::rc::Rc<str>>,
+    capture_names: Vec<Box<str>>,
     capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
     text_predicates: predicate::TextPredicateCaptures,
     property_predicates: predicate::PropertyPredicates,
@@ -79,17 +100,57 @@ pub struct Query {
     enabled_pattern_map: indexed::EnabledPatternMap,
 }
 
+impl Drop for Query {
+    fn drop(&mut self) {
+        // SAFETY: `language` is an owned reference: `Query::new` copies it out
+        // of the compiled raw query (via `CoreQuery::from_raw`), and
+        // `Query::from_parts` takes ownership of the reference handed to it.
+        // `ts_language_delete` releases it; for the static grammars this is a
+        // refcount no-op. NULL is tolerated (e.g. the Miri empty-arrays tests).
+        if !self.language.is_null() {
+            unsafe { ffi::ts_language_delete(self.language) }
+        }
+    }
+}
+
+impl Clone for Query {
+    fn clone(&self) -> Self {
+        // SAFETY: `language` is a valid owned reference; `ts_language_copy`
+        // bumps the refcount, giving the clone its own reference to release.
+        let language = unsafe { ffi::ts_language_copy(self.language) };
+        Self {
+            steps: self.steps.clone(),
+            pattern_map: self.pattern_map.clone(),
+            patterns: self.patterns.clone(),
+            step_offsets: self.step_offsets.clone(),
+            negated_fields: self.negated_fields.clone(),
+            language,
+            wildcard_root_pattern_count: self.wildcard_root_pattern_count,
+            capture_names: self.capture_names.clone(),
+            capture_quantifiers_vec: self.capture_quantifiers_vec.clone(),
+            text_predicates: self.text_predicates.clone(),
+            property_predicates: self.property_predicates.clone(),
+            property_settings: self.property_settings.clone(),
+            general_predicates: self.general_predicates.clone(),
+            immediate_predicates: self.immediate_predicates.clone(),
+            precomputed_patterns: self.precomputed_patterns.clone(),
+            used_precomputed: self.used_precomputed,
+            enabled_pattern_map: self.enabled_pattern_map.clone(),
+        }
+    }
+}
+
 unsafe impl Send for Query {}
 unsafe impl Sync for Query {}
 
 #[derive(Clone, Debug)]
-struct Slice<I> {
-    offset: I,
-    length: I,
+pub struct Slice<I> {
+    pub offset: I,
+    pub length: I,
 }
 
 impl<I> Slice<I> {
-    fn new(offset: I, length: I) -> Self {
+    pub fn new(offset: I, length: I) -> Self {
         Self { offset, length }
     }
 }

@@ -3,7 +3,6 @@ use std::ops::SubAssign;
 
 use crate::MAX_STEP_CAPTURE_COUNT;
 use crate::PATTERN_DONE_MARKER;
-use crate::SmallDepth;
 use crate::Symbol;
 use crate::ffi;
 use crate::indexed::CaptureId;
@@ -11,25 +10,42 @@ use crate::indexed::StepId;
 use crate::utils::Array;
 use crate::utils::SafeUpcast;
 
+/// One instruction of the compiled pattern automaton: either the "done"
+/// marker ending a pattern's steps, or a state that matches a node of
+/// `symbol` (with an optional supertype, field and captures).
+///
+/// The layout mirrors tree-sitter's `TSQueryStep`, so a different query
+/// compiler can emit steps with the same values as [`crate::Query::new`]. It
+/// is exposed because the public containers
+/// [`crate::from_parts_prelude::Steps`] index into it.
+///
+/// # Constructing steps
+///
+/// Not all field combinations are meaningful; a step is a "done" marker when
+/// `depth == u16::MAX`, otherwise it matches a node of `symbol`. `capture_ids`
+/// holds the captures of the step as a `NONE`-terminated run:
+/// `CaptureId(u16::MAX)` ends the run, and the third slot doubles as the
+/// immediate predicate index when the step's `bit_field` has the
+/// `is_immediate_pred` flag set.
 #[derive(Clone, Debug)]
-pub(crate) struct QueryStep {
+pub struct QueryStep {
     // optional when done variant
-    pub(crate) symbol: Symbol,
+    pub symbol: Symbol,
     // optional
-    pub(crate) supertype_symbol: Symbol,
+    pub supertype_symbol: Symbol,
     // optional
-    pub(crate) field: ffi::TSFieldId,
+    pub field: ffi::TSFieldId,
     // optional
-    capture_ids: [CaptureId; MAX_STEP_CAPTURE_COUNT],
+    pub capture_ids: [CaptureId; MAX_STEP_CAPTURE_COUNT],
     // done variant marker
-    pub(crate) depth: SmallDepth,
+    pub depth: u16,
     // optional, mandatory when dead_end or pass_through
-    alternative_index: StepId,
+    pub alternative_index: StepId,
     // optional
-    negated_field_list_id: u16, // TODO use a custom id
+    pub negated_field_list_id: u16, // TODO use a custom id
     /// bitfield corresponding to the 9 following flags
     ///
-    pub(crate) bit_field: u16,
+    pub bit_field: u16,
     // is_named: 1,
     // is_immediate: 1,
     // is_last_child: 1,
@@ -316,10 +332,16 @@ impl From<&crate::ffi_extra::TSQueryStep> for QueryStep {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct StepOffset {
-    pub(crate) byte_offset: u32,
-    pub(crate) step_index: StepId,
+/// The byte offset, within the query source, at which a pattern's steps
+/// start, together with the index of the pattern's first step.
+///
+/// Used to map patterns back to their source text (e.g. to extract the
+/// immediate predicates of a pattern). One entry per pattern, in pattern
+/// order, so a different query compiler can emit them alongside the patterns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepOffset {
+    pub byte_offset: u32,
+    pub step_index: StepId,
 }
 
 impl From<&Array<crate::ffi_extra::TSStepOffset>> for Vec<StepOffset> {

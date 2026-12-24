@@ -117,8 +117,15 @@ where
         &self,
         index: usize,
     ) -> impl std::ops::Index<usize, Output = tree_sitter::CaptureQuantifier> {
-        let index = self.query.enabled_pattern_map().resolve(index);
-        self.query.capture_quantifiers(index.to_usize())
+        let mapped = self.query.enabled_pattern_map().resolve(index);
+        let Some(mapped) = mapped else {
+            log::warn!(
+                "capture_quantifiers unresolved the enabled pattern map at index {}",
+                index
+            );
+            return self.query.capture_quantifiers(usize::MAX);
+        };
+        self.query.capture_quantifiers(mapped.to_usize())
     }
 
     fn capture_names(&self) -> &[&str] {

@@ -68,6 +68,10 @@ pub struct QueryPredicate {
 }
 
 impl<P: Debug> PerPattern<P> {
+    pub(crate) fn empty() -> Self {
+        PerPattern(Box::new([]))
+    }
+
     pub fn preds_for_patern_id(&self, id: crate::indexed::PatternId) -> impl Iterator<Item = &P> {
         self.0[id.to_usize()].iter()
     }
@@ -88,7 +92,7 @@ impl<P: Debug> PerPattern<P> {
             .for_each(|x| assert!(x.is_empty(), "{:?}", x))
     }
 
-    pub(crate) fn from_vec(preds: Vec<Vec<P>>) -> Self {
+    pub fn from_vec(preds: Vec<Vec<P>>) -> Self {
         PerPattern(
             preds
                 .into_iter()
@@ -96,6 +100,15 @@ impl<P: Debug> PerPattern<P> {
                 .collect::<Vec<_>>()
                 .into_boxed_slice(),
         )
+    }
+
+    /// Number of patterns this container has an entry for.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -139,16 +152,24 @@ impl Clone for PerPattern<ImmediateTextPredicate> {
     }
 }
 
+/// A value-level text predicate, run immediately when the step it is attached
+/// to is reached (`#EQ?`, `#NOT-EQ?`, `#MATCH?`, `#ANY?`).
+///
+/// `matches` typically holds the literal string or regex; the comparison with
+/// the node's text is done by [`crate::Query`] at match time. Exposed as part
+/// of the `ImmediatePredicates` public surface.
+///
+/// `PartialEq` compares [`Self::MatchString`] by the compiled regex pattern
+/// string, so it is meaningful to deduplicate/compare predicates built from
+/// different sources.
 #[derive(Debug, Clone)]
 #[allow(clippy::enum_variant_names)]
-pub(crate) enum ImmediateTextPredicate<T = Box<str>> {
-    EqString {
-        str: T,
-        is_positive: bool,
-    },
-    MatchString {
-        re: regex::bytes::Regex,
-    },
+pub enum ImmediateTextPredicate<T = Box<str>> {
+    /// `#EQ?`/`#NOT-EQ?`: the capture's text must (not) equal `str`.
+    EqString { str: T, is_positive: bool },
+    /// `#MATCH?`: the capture's text must match the regex `re`.
+    MatchString { re: regex::bytes::Regex },
+    /// `#ANY?` (TODO): the capture's text must be one of the given strings.
     #[allow(dead_code)] // TODO
     AnyString(Box<[T]>),
 }

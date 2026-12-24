@@ -91,11 +91,18 @@ fn search_imm_preds<'a>(
         })
 }
 
-/// The immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`) computed for a
-/// query, and the steps each predicate must be attached to.
+/// The immediate predicates (`#EQ?`, `#NOT-EQ?`, `#MATCH?`, `#ANY?`)
+/// extracted from a query source, and the steps they must be attached to.
+///
+/// This is one of the three parts fed to `Query::from_parts`, along with
+/// `CoreQuery` and `CorePredicates`. `from_parts` applies it by marking each
+/// listed step with the index of its predicate in `predicates`.
+#[derive(Debug)]
 pub struct ImmediatePredicates {
+    /// The deduplicated predicates, indexed by the second element of `steps`.
     pub predicates: Vec<ImmediateTextPredicate>,
-    /// Steps of the query that must be marked to run an immediate predicate.
+    /// Steps of the query that must be marked to run an immediate predicate;
+    /// each `(step, i)` means: attach `predicates[i]` to that step.
     pub steps: Vec<(StepId, usize)>,
 }
 

@@ -8,6 +8,7 @@ use crate::PATTERN_DONE_MARKER;
 use crate::PatternId;
 use crate::Query;
 use crate::QueryError;
+use crate::QueryErrorKind;
 use crate::TextPredicateCapture;
 use crate::ffi;
 use crate::immediate_preds::ImmediatePredicates;
@@ -28,16 +29,38 @@ use crate::utils::Array;
 use crate::utils::SafeUpcast;
 
 /// Intermediate representation of the raw `TSQuery` layout, using the same
-/// indexed types as [`Query`] so that [`Query::new`] only has to destructure it
-/// to build a [`Query`], without touching raw pointers.
-struct CoreQuery {
-    steps: indexed::Steps,
-    pattern_map: indexed::PatternMap,
-    patterns: indexed::Patterns,
-    step_offsets: Vec<StepOffset>,
-    negated_fields: indexed::NegatedFields,
-    language: *const ffi::TSLanguage,
-    wildcard_root_pattern_count: MappedPatternId,
+/// indexed types as [`Query`] so that `Query::from_parts` only has to
+/// assemble them, without touching raw pointers.
+///
+/// Built by [`Query::new`] from the compiled tree-sitter query; a *different*
+/// query compiler could build the same structs directly, which is the point
+/// of exposing them.
+///
+/// # Invariants
+///
+/// - `pattern_map` is sorted by root symbol: wildcard-rooted patterns first
+///   (stable), then the others sorted by their root step's symbol (stable).
+/// - `steps[pattern_map[i].step_index]` is never a done marker (empty
+///   patterns are removed from the map).
+#[derive(Debug)]
+pub struct CoreQuery {
+    /// The steps of the compiled query automaton.
+    pub steps: indexed::Steps,
+    /// Root step → pattern map, ordered by root symbol (see invariants).
+    pub pattern_map: indexed::PatternMap,
+    /// One compiled pattern per [`PatternId`].
+    pub patterns: indexed::Patterns,
+    /// Byte offset in the source of each pattern's first step, in step order.
+    pub step_offsets: Vec<StepOffset>,
+    /// Concatenated negated field lists, indexed by step `negated_field_list_id`.
+    pub negated_fields: indexed::NegatedFields,
+    /// The grammar the query was compiled for, as an owned reference: `Query`
+    /// keeps it for its whole lifetime and never dereferences it, releasing it
+    /// when the query is dropped.
+    pub language: Language,
+    /// Number of enabled patterns whose root is a wildcard (kept first in
+    /// `pattern_map`).
+    pub wildcard_root_pattern_count: MappedPatternId,
 }
 
 impl CoreQuery {
@@ -47,9 +70,12 @@ impl CoreQuery {
     /// created by `init_tsquery`.
     unsafe fn from_raw(query: *mut super::ffi_extra::TSQuery) -> Self {
         // SAFETY: `query` is a valid `TSQuery` (see the layout checks in
-        // `ffi_extra`), and the copied language is deliberately leaked like the
-        // rest of the query (see `TSQueryDrop`).
+        // `ffi_extra`). The language is copied once; the returned `CoreQuery`
+        // owns that reference and releases it on drop (or hands it to the
+        // `Query` built from it).
         let language: *const ffi::TSLanguage = unsafe { ffi::ts_language_copy((*query).language) };
+        // SAFETY: properly copied out of the raw query, and released on drop.
+        let language = unsafe { Language::from_raw(language) };
         // SAFETY: same validity guarantee; `language` is never dereferenced here.
         unsafe {
             Self::from_arrays(
@@ -79,7 +105,7 @@ impl CoreQuery {
         raw_patterns: &Array<super::ffi_extra::QueryPattern>,
         raw_step_offsets: &Array<super::ffi_extra::TSStepOffset>,
         raw_negated_fields: &Array<ffi::TSFieldId>,
-        language: *const ffi::TSLanguage,
+        language: Language,
     ) -> Self {
         let steps: indexed::Steps = raw_steps.into();
         let mut pattern_map: indexed::PatternMap = raw_pattern_map.into();
@@ -131,6 +157,18 @@ impl CoreQuery {
             wildcard_root_pattern_count,
         }
     }
+
+    fn empty(language: Language) -> Self {
+        CoreQuery {
+            steps: indexed::Steps(vec![]),
+            pattern_map: indexed::PatternMap(vec![]),
+            patterns: indexed::Patterns(vec![]),
+            step_offsets: Vec::new(),
+            negated_fields: indexed::NegatedFields(vec![]),
+            language,
+            wildcard_root_pattern_count: MappedPatternId(0),
+        }
+    }
 }
 
 /// Owning wrapper around the raw query, freed with `ts_query_delete` on drop.
@@ -150,14 +188,42 @@ impl Drop for TSQueryDrop {
 
 /// Intermediate representation of the predicates of the raw `TSQuery`: the
 /// capture names and quantifiers plus the compiled predicate lists, using the
-/// same types as [`Query`] so that [`Query::new`] only has to destructure it.
-struct CorePredicates {
-    capture_names: Vec<std::rc::Rc<str>>,
-    capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
-    text_predicates: TextPredicateCaptures,
-    property_predicates: PropertyPredicates,
-    property_settings: PropertySettings,
-    general_predicates: GeneralPredicates,
+/// same types as [`Query`] so that [`Query::from_parts`] only has to
+/// destructure them.
+///
+/// Built by [`Query::new`] from the compiled tree-sitter query; a *different*
+/// query compiler could build the same structs directly, which is the point
+/// of exposing them.
+#[derive(Debug)]
+pub struct CorePredicates {
+    /// Names of the captures, in capture-id order, without the leading `@`.
+    pub capture_names: Vec<Box<str>>,
+    /// Per pattern, the quantifier of each capture (`Zero` for captures not
+    /// present in that pattern), indexed `[pattern][capture]`.
+    pub capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
+    /// Per pattern, the text predicates (`#eq?`, `#match?`, ...) run when a
+    /// match is found.
+    pub text_predicates: TextPredicateCaptures,
+    /// Per pattern, the property predicates (`#is?`, `#is-not?`, ...).
+    pub property_predicates: PropertyPredicates,
+    /// Per pattern, the property settings (`#set!`, ...).
+    pub property_settings: PropertySettings,
+    /// Per pattern, the general predicates (operators that are neither text,
+    /// property nor setting predicates, e.g. `#not-any-of?`).
+    pub general_predicates: GeneralPredicates,
+}
+
+impl CorePredicates {
+    fn empty() -> Self {
+        CorePredicates {
+            capture_names: Vec::new(),
+            capture_quantifiers_vec: Vec::new(),
+            text_predicates: TextPredicateCaptures::empty(),
+            property_predicates: PropertyPredicates::empty(),
+            property_settings: PropertySettings::empty(),
+            general_predicates: GeneralPredicates::empty(),
+        }
+    }
 }
 
 /// Builds the [`CorePredicates`] of a query.
@@ -169,7 +235,7 @@ struct CorePredicates {
 /// [`CorePredicates`].
 struct CorePredicatesBuilder<'a> {
     source: &'a str,
-    capture_names: Vec<std::rc::Rc<str>>,
+    capture_names: Vec<Box<str>>,
     capture_quantifiers_vec: Vec<Vec<CaptureQuantifier>>,
     text_predicates: TextPredicateCaptures,
     property_predicates: PropertyPredicates,
@@ -201,6 +267,7 @@ impl<'a> CorePredicatesBuilder<'a> {
                         .cast::<u8>();
                 let name = std::slice::from_raw_parts(name, length as usize);
                 let name = std::str::from_utf8_unchecked(name);
+                assert!(!capture_names.contains(&name));
                 capture_names.push(name);
             }
         }
@@ -453,15 +520,18 @@ impl<'a> CorePredicatesBuilder<'a> {
         let other_predicates = other_predicates_vec.acc_build();
         let property_predicates = property_predicates_vec.build();
         let property_settings = property_settings_vec.build();
-        let capture_names: Vec<std::rc::Rc<str>> =
-            capture_names.into_iter().fold(vec![], |mut acc, n| {
-                if let Some(n) = acc.iter().find(|p| p.as_ref() == n) {
-                    acc.push(n.clone());
-                } else {
-                    acc.push(n.into());
-                }
-                acc
-            });
+        let capture_names = capture_names
+            .into_iter()
+            .map(|x| x.to_string().into_boxed_str())
+            .collect();
+        // .fold(Vec::<std::rc::Rc<str>>::new(), |mut acc, n| {
+        //     if let Some(n) = acc.iter().find(|p| p.as_ref() == n) {
+        //         acc.push(n.clone());
+        //     } else {
+        //         acc.push(n.into());
+        //     }
+        //     acc
+        // });
         drop(ptr);
         Ok(CorePredicatesBuilder {
             source,
@@ -516,6 +586,191 @@ impl<'a> CorePredicatesBuilder<'a> {
     }
 }
 
+fn structure_error(message: &str) -> QueryError {
+    QueryError {
+        row: 0,
+        column: 0,
+        offset: 0,
+        message: message.into(),
+        kind: QueryErrorKind::Structure,
+    }
+}
+
+/// Checks the parts handed to [`Query::from_parts`] for internal consistency
+/// before assembling a [`Query`]: sizes, indexed ranges, and the ordering
+/// invariants of `pattern_map` that the matcher relies on.
+///
+/// Returns a [`QueryErrorKind::Structure`] error instead of panicking further
+/// down (e.g. in `EnabledPatternMap::new`), so a hostile query compiler gets a
+/// diagnostic instead of a crash.
+fn validate_parts(
+    core: &CoreQuery,
+    preds: &CorePredicates,
+    imms: &ImmediatePredicates,
+) -> Result<(), QueryError> {
+    let bad = |msg: &str| Err(structure_error(msg));
+
+    let n_patterns = core.patterns.len();
+    let n_captures = preds.capture_names.len();
+
+    // `step_offsets` maps source positions to steps for the immediate-predicate
+    // scanner; it is *not* one entry per pattern (skip targets get none, hence
+    // the extra entries in the reference output above). Only bounds and order
+    // are meaningful: entries come in step order, one per step at most.
+    let mut prev_step = None;
+    for (i, o) in core.step_offsets.iter().enumerate() {
+        if !core.steps.contains(o.step_index) {
+            return bad(&format!(
+                "step_offsets[{i}] points at step {} out of bounds",
+                o.step_index
+            ));
+        }
+        if let Some(prev) = prev_step
+            && o.step_index.0 <= prev
+        {
+            return bad(&format!(
+                "step_offsets are not in step order at entry {i}: {} then {}",
+                prev, o.step_index.0
+            ));
+        }
+        prev_step = Some(o.step_index.0);
+    }
+    if preds.capture_quantifiers_vec.len() != n_patterns {
+        return bad(&format!(
+            "capture_quantifiers_vec has {} rows for {n_patterns} patterns",
+            preds.capture_quantifiers_vec.len()
+        ));
+    }
+    for (what, len) in [
+        ("text_predicates", preds.text_predicates.len()),
+        ("property_predicates", preds.property_predicates.len()),
+        ("property_settings", preds.property_settings.len()),
+        ("general_predicates", preds.general_predicates.len()),
+    ] {
+        if len != n_patterns {
+            return bad(&format!(
+                "{what} has {len} entries for {n_patterns} patterns"
+            ));
+        }
+    }
+    for (i, row) in preds.capture_quantifiers_vec.iter().enumerate() {
+        if row.len() != n_captures {
+            return bad(&format!(
+                "capture_quantifiers_vec[{i}] has {} entries for {n_captures} captures",
+                row.len()
+            ));
+        }
+    }
+
+    // Every map entry must point at a non-empty part of the steps array, at a
+    // step that actually matches (not a done marker), for a real pattern.
+    for (i, e) in core.pattern_map.iter().enumerate() {
+        if !core.steps.contains(e.step_index) {
+            return bad(&format!(
+                "pattern_map[{i}] points at step {} out of bounds",
+                e.step_index
+            ));
+        }
+        if core.steps[e.step_index].done() {
+            return bad(&format!(
+                "pattern_map[{i}] points at a done step (empty pattern)"
+            ));
+        }
+        if e.pattern_index.is_none() || e.pattern_index.to_usize() >= n_patterns {
+            return bad(&format!(
+                "pattern_map[{i}] points at pattern {} out of bounds",
+                e.pattern_index
+            ));
+        }
+    }
+
+    // Every pattern's step range must be inside the steps array and non-empty
+    // (`EnabledPatternMap::new` asserts on an empty one).
+    for i in 0..n_patterns {
+        let p = &core.patterns[PatternId::new(i)];
+        if !core.steps.contains_slice(&p.steps) {
+            return bad(&format!("pattern {i} steps {:?} out of bounds", p.steps));
+        }
+        if p.steps.length.0 == 0 {
+            return bad(&format!("pattern {i} has an empty step range"));
+        }
+    }
+
+    // Every non-empty pattern must have an entry in the pattern map
+    // (`EnabledPatternMap::new` panics otherwise).
+    for i in 0..n_patterns {
+        let p = &core.patterns[PatternId::new(i)];
+        if p.is_empty() {
+            continue;
+        }
+        if !core
+            .pattern_map
+            .iter()
+            .any(|e| e.pattern_index.to_usize() == i)
+        {
+            return bad(&format!("pattern {i} has no entry in pattern_map"));
+        }
+    }
+
+    // Immediate predicates must target a real step and a real predicate.
+    for (s, i) in &imms.steps {
+        if !core.steps.contains(*s) {
+            return bad(&format!(
+                "immediate predicate attached to step {} out of bounds",
+                s
+            ));
+        }
+        if *i >= imms.predicates.len() {
+            return bad(&format!(
+                "immediate predicate {i} out of the {} predicates",
+                imms.predicates.len()
+            ));
+        }
+    }
+
+    // Capture ids referenced by steps must exist (the third slot of
+    // `capture_ids` holds the immediate predicate index, so only the
+    // `capture_ids()` run of actual captures is checked).
+    for (sid, s) in core.steps.iter().enumerate() {
+        for c in s.capture_ids() {
+            if c.to_usize() >= n_captures {
+                return bad(&format!(
+                    "step {sid} references capture {} but there are {n_captures} captures",
+                    c
+                ));
+            }
+        }
+    }
+
+    // The pattern map must be ordered as the matcher expects: wildcard-rooted
+    // patterns first, then the others sorted by root symbol.
+    let wild = core.wildcard_root_pattern_count.to_usize();
+    if wild > core.pattern_map.len() {
+        return bad(&format!(
+            "wildcard_root_pattern_count {wild} > {} pattern_map entries",
+            core.pattern_map.len()
+        ));
+    }
+    for (i, e) in core.pattern_map.iter().enumerate() {
+        let is_wild = core.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL;
+        if is_wild != (i < wild) {
+            return bad(&format!(
+                "pattern_map[{i}] wildcard-rooted: {is_wild}, but wildcard_root_pattern_count is {wild}"
+            ));
+        }
+    }
+    let mut prev = 0;
+    for e in core.pattern_map.iter().skip(wild) {
+        let sym = core.steps[e.step_index].symbol.to_u16();
+        if sym < prev {
+            return bad("pattern_map is not sorted by root symbol after the wildcard prefix");
+        }
+        prev = sym;
+    }
+
+    Ok(())
+}
+
 impl Query {
     /// Compiles `source`, which may contain several patterns, for `language`.
     ///
@@ -534,12 +789,51 @@ impl Query {
     /// assert_eq!(err.kind, QueryErrorKind::NodeType);
     /// ```
     pub fn new(source: &str, language: Language) -> Result<Self, QueryError> {
-        let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
-        let query: *mut super::ffi_extra::TSQuery = ptr.cast();
-        // SAFETY: see the layout checks in `ffi_extra`
-        let core = unsafe { CoreQuery::from_raw(query) };
+        let (core, core_predicates, immediate_predicates) = compile_source_parts(source, language)?;
+        Query::from_parts_impl(core, core_predicates, immediate_predicates)
+    }
+
+    /// Assembles a [`Query`] out of pre-compiled parts, without going through
+    /// tree-sitter's own query compiler at all.
+    ///
+    /// A *different* query compiler can produce the three part structs directly
+    /// — [`CoreQuery`] (the steps, pattern map, patterns and offsets, plus the
+    /// grammar as an owned [`crate::Language`] reference), [`CorePredicates`]
+    /// (capture names/quantifiers and the per-pattern predicate lists), and
+    /// [`ImmediatePredicates`] (the `#EQ?`-style predicates attached to their
+    /// steps) — and hand them here.
+    ///
+    /// The parts are validated for internal consistency before being
+    /// assembled; a malformed set of parts fails with a
+    /// [`QueryErrorKind::Structure`] error instead of panicking deeper down.
+    ///
+    /// Only available with the `from_parts` feature, together with the part
+    /// types.
+    #[cfg(feature = "from_parts")]
+    pub fn from_parts(
+        core: CoreQuery,
+        core_predicates: CorePredicates,
+        immediate_predicates: ImmediatePredicates,
+    ) -> Result<Query, QueryError> {
+        Self::from_parts_impl(core, core_predicates, immediate_predicates)
+    }
+
+    /// Shared implementation of [`Query::new`] and [`Query::from_parts`]:
+    /// validation, then assembly.
+    ///
+    /// [`CoreQuery`] implements [`Drop`] (it owns the language reference), so
+    /// its fields are read out of a `ManuallyDrop` wrapper instead of being
+    /// destructured; `CorePredicates` and `ImmediatePredicates` are plain data
+    /// and are destructured by value.
+    fn from_parts_impl(
+        core: CoreQuery,
+        core_predicates: CorePredicates,
+        immediate_predicates: ImmediatePredicates,
+    ) -> Result<Query, QueryError> {
+        validate_parts(&core, &core_predicates, &immediate_predicates)?;
+
         let CoreQuery {
-            steps,
+            mut steps,
             pattern_map,
             patterns,
             step_offsets,
@@ -548,11 +842,11 @@ impl Query {
             wildcard_root_pattern_count,
         } = core;
 
-        let mut builder = CorePredicatesBuilder::new(TSQueryDrop(ptr), source)?;
         let ImmediatePredicates {
             predicates: immediate_predicates,
             steps: immediate_pred_steps,
-        } = builder.compute_immediate_predicates(&patterns, &step_offsets)?;
+        } = immediate_predicates;
+
         let CorePredicates {
             capture_names,
             capture_quantifiers_vec,
@@ -560,16 +854,19 @@ impl Query {
             property_predicates,
             property_settings,
             general_predicates,
-        } = builder.build();
+        } = core_predicates;
 
         let enabled_pattern_map = indexed::EnabledPatternMap::new(&patterns, &pattern_map);
-        let mut query = Query {
+        for (s, i) in immediate_pred_steps {
+            steps.set_immediate_pred(s, i as u32);
+        }
+        let query = Query {
             steps,
             pattern_map,
             patterns,
             step_offsets,
             negated_fields,
-            language,
+            language: language.into_raw(),
             wildcard_root_pattern_count,
             capture_names,
             capture_quantifiers_vec,
@@ -582,11 +879,10 @@ impl Query {
             used_precomputed: Default::default(),
             enabled_pattern_map,
         };
-
-        for (s, i) in immediate_pred_steps {
-            query.steps.set_immediate_pred(s, i as u32);
-        }
         log::info!("\n{}", query);
+        query
+            .check_invariants()
+            .map_err(|msg| structure_error(&msg))?;
         Ok(query)
     }
 
@@ -600,37 +896,33 @@ impl Query {
     /// but if you get close to those limits you might get difficult to debug issues.
     /// This implementation have more checks in place to avoid silent overflow.
     ///
-    /// The first source is compiled on the calling thread; the remaining ones
-    /// are compiled in parallel on a worker pool bounded by
-    /// [`std::thread::available_parallelism`]. Tree-sitter's query compiler
-    /// keeps no global state and static grammar languages are freely shareable,
-    /// so compiling chunks concurrently is safe. The results are merged back in
-    /// source order, so `big` behaves exactly like compiling the concatenated
-    /// sources.
-    ///
     /// WIP: only partially supported. Merging sources that use precomputed
     /// patterns hits a `todo!()`.
     pub fn big(
-        mut source: impl Iterator<Item = impl AsRef<str>>,
+        source: impl Iterator<Item = impl AsRef<str>>,
         language: Language,
     ) -> Result<Self, QueryError> {
-        let s = source.next();
-        let s = match &s {
-            Some(s) => s.as_ref(),
-            None => "",
+        let mut core = CoreQuery::empty(language.clone());
+        let mut core_predicates = CorePredicates::empty();
+        let mut immediate_predicates = ImmediatePredicates {
+            predicates: vec![],
+            steps: vec![],
         };
-        let mut byte_offset = s.len();
-        let mut query = Self::new(s, language.clone())?;
+        let mut byte_offset = 0;
+
         let sources: Vec<String> = source.map(|s| s.as_ref().to_owned()).collect();
-        for (mut q, source) in compile_sources_parallel(&sources, &language)?
-            .into_iter()
-            .zip(&sources)
+        for ((mut cor, mut cor_predicates, immediate_preds), source) in
+            compile_sources_parallel(&sources, &language)?
+                .into_iter()
+                .zip(&sources)
         {
             let source = source.as_str();
-            let step_offset = query.steps.count();
+            validate_parts(&cor, &cor_predicates, &immediate_preds)?;
+
+            let step_offset = core.steps.count();
             let mut capture_map = vec![];
-            for c in q.capture_names {
-                if let Some(i) = query
+            for c in cor_predicates.capture_names {
+                if let Some(i) = core_predicates
                     .capture_names
                     .iter()
                     .position(|x| x.as_ref() == c.as_ref())
@@ -638,117 +930,144 @@ impl Query {
                     capture_map.push(CaptureId::new(num::cast(i).unwrap()));
                 } else {
                     capture_map.push(CaptureId::new(
-                        num::cast(query.capture_names.len()).unwrap(),
+                        num::cast(core_predicates.capture_names.len()).unwrap(),
                     ));
-                    query.capture_names.push(c);
+                    // A new capture adds a column to every quantifier row
+                    // accumulated so far: the patterns of the previous chunks
+                    // do not capture it.
+                    for row in core_predicates.capture_quantifiers_vec.iter_mut() {
+                        row.push(CaptureQuantifier::Zero);
+                    }
+                    core_predicates.capture_names.push(c);
                 }
             }
-            let neg_map = query.negated_fields.extend(q.negated_fields);
-            for s in q.steps.iter_mut() {
+            let neg_map = core.negated_fields.extend(cor.negated_fields);
+            for s in cor.steps.iter_mut() {
                 s.remap_captures(&capture_map);
             }
-            for s in q.steps.iter_mut() {
+            for s in cor.steps.iter_mut() {
                 s.remap_negative_fields(&neg_map);
             }
-            let imm_pred_offset = query.immediate_predicates.len();
-            query.immediate_predicates.extend(q.immediate_predicates);
+            let imm_pred_offset = immediate_predicates.predicates.len();
+            immediate_predicates
+                .predicates
+                .extend(immediate_preds.predicates);
             // TODO dedup imm preds
 
-            for s in q.steps.iter_mut() {
+            for s in cor.steps.iter_mut() {
                 s.remap_imm_pred(imm_pred_offset);
             }
-            query.steps.extend(q.steps);
-            for quant in q.capture_quantifiers_vec {
-                let mut q = vec![CaptureQuantifier::Zero; query.capture_names.len()];
+            core.steps.extend(cor.steps);
+            for quant in cor_predicates.capture_quantifiers_vec {
+                let mut q = vec![CaptureQuantifier::Zero; core_predicates.capture_names.len()];
                 for (i, quant) in quant.into_iter().enumerate() {
                     q[capture_map[i].0 as usize] = quant;
                 }
-                query.capture_quantifiers_vec.push(q);
+                core_predicates.capture_quantifiers_vec.push(q);
             }
-            let pat_offset = query.patterns.len();
-            query
-                .patterns
-                .extend(q.patterns, step_offset, num::cast(byte_offset).unwrap());
+            let pat_offset = core.patterns.len();
+            core.patterns
+                .extend(cor.patterns, step_offset, num::cast(byte_offset).unwrap());
 
             {
-                for (i, mut p) in q.pattern_map.into_enumerate() {
+                for (i, mut p) in cor.pattern_map.into_enumerate() {
                     if p.precomputed != 0 {
                         todo!()
                     }
                     p.pattern_index =
                         PatternId::new(p.pattern_index.to_usize() + pat_offset.to_usize());
                     p.step_index += step_offset;
-                    if i < q.wildcard_root_pattern_count {
-                        query
-                            .pattern_map
-                            .insert(i + query.wildcard_root_pattern_count, p);
+                    if i < cor.wildcard_root_pattern_count {
+                        core.pattern_map
+                            .insert(i + core.wildcard_root_pattern_count, p);
                     } else {
-                        query.pattern_map.push(p);
+                        core.pattern_map.push(p);
                     }
                 }
             }
 
-            for mut o in q.step_offsets {
+            for mut o in cor.step_offsets {
                 o.byte_offset += byte_offset.to_u32().unwrap();
                 o.step_index.add_assign(step_offset);
-                query.step_offsets.push(o);
+                core.step_offsets.push(o);
             }
 
-            query.wildcard_root_pattern_count += q.wildcard_root_pattern_count;
+            core.wildcard_root_pattern_count += cor.wildcard_root_pattern_count;
 
-            for p in q.text_predicates.iter_mut() {
+            for p in cor_predicates.text_predicates.iter_mut() {
                 for p in p {
                     p.remap(&capture_map);
                 }
             }
-            query.text_predicates.extend(q.text_predicates);
-            q.property_predicates.check_empty();
-            query.property_predicates.extend(q.property_predicates);
-            q.general_predicates.check_empty();
-            query.general_predicates.extend(q.general_predicates);
-            q.property_settings.check_empty();
-            query.property_settings.extend(q.property_settings);
+            core_predicates
+                .text_predicates
+                .extend(cor_predicates.text_predicates);
+            cor_predicates.property_predicates.check_empty();
+            core_predicates
+                .property_predicates
+                .extend(cor_predicates.property_predicates);
+            cor_predicates.general_predicates.check_empty();
+            core_predicates
+                .general_predicates
+                .extend(cor_predicates.general_predicates);
+            cor_predicates.property_settings.check_empty();
+            core_predicates
+                .property_settings
+                .extend(cor_predicates.property_settings);
 
             byte_offset += source.len();
         }
-
-        if query.precomputed_patterns.is_some() {
-            todo!()
-        }
-
-        if query.used_precomputed != 0 {
-            todo!()
-        }
-
         // `Query::new` keeps `pattern_map` in the order required by
         // `pattern_map_search`'s binary search (root symbol ascending, wildcard
         // rooted patterns first). Concatenating compiled chunks breaks that
         // order, so restore it now that all the steps are merged.
-        query.pattern_map.sort_by_root_symbol(&query.steps);
-        query.wildcard_root_pattern_count = MappedPatternId(
-            query
-                .pattern_map
+        core.pattern_map.sort_by_root_symbol(&core.steps);
+        core.wildcard_root_pattern_count = MappedPatternId(
+            core.pattern_map
                 .iter()
-                .take_while(|e| query.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
+                .take_while(|e| core.steps[e.step_index].symbol == crate::Symbol::WILDCARD_SYMBOL)
                 .count() as u16,
         );
 
-        // The `enabled_pattern_map` was built by `Self::new` for the first
-        // source only; rebuild it now that all sources are merged.
-        query.enabled_pattern_map =
-            indexed::EnabledPatternMap::new(&query.patterns, &query.pattern_map);
-
-        Ok(query)
+        Query::from_parts_impl(core, core_predicates, immediate_predicates)
     }
 }
 
-/// Compiles every source with [`Query::new`] in parallel, bounded by the number
-/// of available cores, and returns the queries in source order.
+/// The three part structs a [`Query`] is built from, see [`Query::from_parts`].
+///
+/// Produced by [`compile_source_parts`], merged by [`Query::big`].
+type QueryParts = (CoreQuery, CorePredicates, ImmediatePredicates);
+
+/// Compiles one source into its three parts — [`CoreQuery`], [`CorePredicates`]
+/// and [`ImmediatePredicates`] — without assembling a whole [`Query`].
+///
+/// This is the shared per-source compile of [`Query::new`] and of
+/// [`Query::big`]'s parallel workers.
+fn compile_source_parts(source: &str, language: Language) -> Result<QueryParts, QueryError> {
+    let ptr: *mut ffi::TSQuery = crate::helpers::init_tsquery(source, language)?;
+    let query: *mut super::ffi_extra::TSQuery = ptr.cast();
+    // SAFETY: `ptr` is a valid `TSQuery` returned by `init_tsquery` (see the
+    // layout checks in `ffi_extra`). It stays alive until the predicates are
+    // built: `TSQueryDrop` frees it with `ts_query_delete` on drop afterwards.
+    let core = unsafe { CoreQuery::from_raw(query) };
+
+    let mut builder = CorePredicatesBuilder::new(TSQueryDrop(ptr), source)?;
+    let immediate_predicates =
+        builder.compute_immediate_predicates(&core.patterns, &core.step_offsets)?;
+    let core_predicates = builder.build();
+    Ok((core, core_predicates, immediate_predicates))
+}
+
+/// Compiles every source to its three parts in parallel, bounded by the number
+/// of available cores, and returns the parts in source order.
 ///
 /// This is safe because tree-sitter's query compiler has no global state (all
 /// compilation state lives in the per-query allocation being built) and, for
 /// the static grammars used here, `ts_language_copy` is a no-op returning the
-/// same pointer, so sharing the `Language` across threads is free.
+/// same pointer, so sharing the `Language` across threads is free. The parts
+/// themselves are single-owner values moved wholesale back to the caller (see
+/// the `Send` impls on [`CorePredicates`]; the other two part types are plain
+/// data and derive `Send` on their own).
 ///
 /// `sources` is usually a flat slice, so according to the number of cores the
 /// chunks are compiled in batches of up to `available_parallelism` workers; the
@@ -757,7 +1076,7 @@ impl Query {
 fn compile_sources_parallel(
     sources: &[String],
     language: &Language,
-) -> Result<Vec<Query>, QueryError> {
+) -> Result<Vec<QueryParts>, QueryError> {
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
@@ -766,10 +1085,11 @@ fn compile_sources_parallel(
     if workers == 1 {
         return sources
             .iter()
-            .map(|s| Query::new(s, language.clone()))
+            .map(|s| compile_source_parts(s.as_str(), language.clone()))
             .collect();
     }
-    let mut out: Vec<Option<Result<Query, QueryError>>> = sources.iter().map(|_| None).collect();
+    let mut out: Vec<Option<Result<QueryParts, QueryError>>> =
+        sources.iter().map(|_| None).collect();
     std::thread::scope(|scope| {
         for (start, chunk) in sources.chunks(workers).enumerate() {
             let handles: Vec<_> = chunk
@@ -778,7 +1098,7 @@ fn compile_sources_parallel(
                 .map(|(j, source)| {
                     let language = language.clone();
                     let i = start * workers + j;
-                    scope.spawn(move || (i, Query::new(source, language)))
+                    scope.spawn(move || (i, compile_source_parts(source, language)))
                 })
                 .collect();
             for handle in handles {
@@ -884,6 +1204,9 @@ impl Query {
         &self,
         index: usize,
     ) -> impl std::ops::Index<usize, Output = CaptureQuantifier> {
+        if usize::MAX == index {
+            return vec![];
+        }
         self.capture_quantifiers_vec[index].clone()
     }
 
@@ -1852,7 +2175,7 @@ mod tests {
                     size: 4,
                     capacity: 4,
                 },
-                std::ptr::null(),
+                Language::from_raw(std::ptr::null()),
             )
         };
         assert_eq!(core.steps.count(), StepId::new(3));
@@ -1917,7 +2240,7 @@ mod tests {
                 &empty_array(),
                 &empty_array(),
                 &empty_array(),
-                std::ptr::null(),
+                Language::from_raw(std::ptr::null()),
             )
         };
         assert_eq!(core.steps.count(), StepId::new(0));

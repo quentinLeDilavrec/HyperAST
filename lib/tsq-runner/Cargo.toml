@@ -31,6 +31,15 @@ name = "query_compilation"
 path = "tests/query_compilation/main.rs"
 harness = false
 
+[[test]]
+name = "from_parts"
+path = "tests/from_parts.rs"
+required-features = ["from_parts"]
+
 [features]
 default = ["cursor_counts"]
 cursor_counts = []
+# Exposes `Query::from_parts` and the public `CoreQuery`/`CorePredicates`/
+# `ImmediatePredicates` part types, so that queries can be built without going
+# through tree-sitter's own query compiler.
+from_parts = []

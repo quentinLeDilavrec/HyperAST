@@ -6,13 +6,19 @@ use crate::indexed;
 use crate::indexed::StepId;
 use crate::utils::SafeUpcast;
 
+/// The compiled form of a single pattern of the query: a slice of the steps
+/// array plus the byte range of the pattern's source text.
+///
+/// Mirrors tree-sitter's `QueryPattern`/`TSQueryStep` bounds. The fields are
+/// public so that a different query compiler can produce them; see the
+/// container `Patterns` which indexes into this type.
 #[derive(Clone, Debug)]
-pub(crate) struct QueryPattern {
-    pub(crate) steps: crate::Slice<StepId>,
-    pub(crate) start_byte: u32,
-    pub(crate) end_byte: u32,
+pub struct QueryPattern {
+    pub steps: crate::Slice<StepId>,
+    pub start_byte: u32,
+    pub end_byte: u32,
     #[allow(dead_code)] // TODO
-    is_non_local: bool,
+    pub is_non_local: bool,
 }
 
 impl QueryPattern {
@@ -40,12 +46,21 @@ impl From<&crate::ffi_extra::QueryPattern> for QueryPattern {
     }
 }
 
+/// One entry of the pattern map: the root step at which a pattern starts,
+/// the pattern it belongs to, whether it is rooted, and its precomputed
+/// value.
+///
+/// The pattern map is ordered by root symbol (wildcard-rooted patterns
+/// first, then stable by root symbol), which is what [`crate::Query`]'s
+/// pattern search relies on. The fields are public so that a different
+/// query compiler can produce them; see the container `PatternMap` which
+/// indexes into this type.
 #[derive(Clone, Debug)]
-pub(crate) struct PatternEntry {
-    pub(crate) step_index: StepId,
-    pub(crate) pattern_index: PatternId,
-    pub(crate) is_rooted: bool,
-    pub(crate) precomputed: Precomps,
+pub struct PatternEntry {
+    pub step_index: StepId,
+    pub pattern_index: PatternId,
+    pub is_rooted: bool,
+    pub precomputed: Precomps,
 }
 impl PatternEntry {
     pub(crate) fn precomputed(&self) -> Option<Precomps> {

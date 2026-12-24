@@ -20,12 +20,14 @@ impl StateId {
     }
 }
 
+/// Index of a step in [`Steps`].
 #[repr(transparent)]
 #[derive(PartialEq, Eq, Clone, Copy, PartialOrd, Debug, Hash)]
-pub(crate) struct StepId(pub(crate) u16);
+pub struct StepId(pub(crate) u16);
 
 impl StepId {
-    pub(crate) const NONE: Self = Self(u16::MAX);
+    #[doc(hidden)]
+    pub const NONE: Self = Self(u16::MAX);
 
     pub(crate) fn next_step_index(&self) -> StepId {
         Self(self.0 + 1)
@@ -47,7 +49,7 @@ impl StepId {
         self.0 += 1;
     }
 
-    pub(crate) fn new(index: u16) -> Self {
+    pub const fn new(index: u16) -> Self {
         Self(index)
     }
 }
@@ -78,8 +80,15 @@ impl std::fmt::Display for StepId {
     }
 }
 
+/// The steps of the compiled query automaton, indexed by [`StepId`].
+///
+/// See `QueryStep`, the element type. `Steps` wraps the plain `Vec` of steps
+/// so that a different query compiler can hand them to `Query::from_parts`
+/// as-is. Their `QueryStep` elements keep the raw layout a compiler would
+/// produce.
 #[derive(Clone, Debug)]
-pub(crate) struct Steps(Vec<crate::step::QueryStep>);
+pub struct Steps(pub Vec<crate::step::QueryStep>);
+
 impl Steps {
     pub(crate) fn contains(&self, step_index: StepId) -> bool {
         let step_index = step_index.0 as usize;
@@ -157,7 +166,8 @@ impl From<u32> for CaptureId {
 }
 
 impl CaptureId {
-    pub(crate) const NONE: Self = Self(u16::MAX);
+    #[doc(hidden)]
+    pub const NONE: Self = Self(u16::MAX);
     pub(crate) const ZERO: Self = Self(0);
     // const MAX: Self = Self(u16::MAX);
     pub(super) fn new(i: u32) -> Self {
@@ -400,7 +410,7 @@ pub struct PatternId(usize);
 
 impl PatternId {
     pub(crate) const NONE: PatternId = PatternId(usize::MAX);
-    pub(crate) const fn new(i: usize) -> Self {
+    pub const fn new(i: usize) -> Self {
         Self(i)
     }
 
@@ -419,8 +429,13 @@ impl Display for PatternId {
     }
 }
 
+/// One compiled pattern per [`PatternId`], indexed by it.
+///
+/// See `QueryPattern`, the element type. `Patterns` wraps the plain `Vec` of
+/// patterns so that a different query compiler can hand them to
+/// `Query::from_parts` as-is.
 #[derive(Clone, Debug)]
-pub(crate) struct Patterns(Vec<crate::pattern::QueryPattern>);
+pub struct Patterns(pub Vec<crate::pattern::QueryPattern>);
 impl Patterns {
     pub(crate) fn len(&self) -> usize {
         self.0.len()
@@ -456,8 +471,13 @@ impl From<&crate::utils::Array<crate::ffi_extra::QueryPattern>> for Patterns {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct NegatedFields(Vec<crate::ffi::TSFieldId>);
+/// Concatenated lists of negated field ids, indexed by a step's
+/// `negated_field_list_id`. A zero-terminated run.
+///
+/// Wraps the plain `Vec` of field ids so that a different query compiler can
+/// hand them to `Query::from_parts` as-is.
+#[derive(Clone, Debug)]
+pub struct NegatedFields(pub Vec<crate::ffi::TSFieldId>);
 impl NegatedFields {
     pub(crate) fn get(
         &self,
@@ -491,6 +511,10 @@ impl From<&crate::utils::Array<crate::ffi::TSFieldId>> for NegatedFields {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MappedPatternId(pub(crate) u16);
 impl MappedPatternId {
+    pub const fn new(i: u16) -> Self {
+        Self(i)
+    }
+
     pub(crate) fn inc(&mut self) {
         self.0 += 1;
     }
@@ -534,8 +558,16 @@ impl std::ops::AddAssign for MappedPatternId {
     }
 }
 
+/// Maps a root step to its pattern: one entry per *matching* root (not per
+/// pattern), indexed by [`MappedPatternId`].
+///
+/// Ordered by root symbol: wildcard-rooted patterns first (stable), then the
+/// others sorted by their root step's symbol (stable within equal symbols).
+/// See `PatternEntry`, the element type. Wraps the plain `Vec` of entries so
+/// that a different query compiler can hand them to `Query::from_parts`
+/// as-is.
 #[derive(Clone, Debug)]
-pub(crate) struct PatternMap(Vec<crate::pattern::PatternEntry>);
+pub struct PatternMap(pub Vec<crate::pattern::PatternEntry>);
 
 impl PatternMap {
     pub(crate) fn new(one: crate::pattern::PatternEntry) -> Self {
@@ -630,7 +662,7 @@ impl Index<MappedPatternId> for PatternMap {
 }
 
 /// One slot per [`PatternId`]; `DISABLED` means the pattern is disabled, the
-/// other values are the position of the pattern in [`PatternMap`].
+/// other values are the position of the pattern in `PatternMap`.
 #[derive(Clone, Debug)]
 pub struct EnabledPatternMap {
     slots: Vec<MappedPatternId>,

@@ -128,6 +128,132 @@ fn big_matches_multiple_patterns_per_source() {
     assert_eq!(q.get_each_pat_start_byte(), expected_bytes);
 }
 
+#[test]
+fn big_matches_negated_fields_end_to_end() {
+    // Both chunks use a single negated field (`!body` / `!object`). The two
+    // lists sit at the same internal offset in their own compiled arrays, so
+    // this exercises the id remap performed when merging chunks: without it,
+    // the second chunk's steps would alias the first chunk's list.
+    let a = "(method_declaration !body) @no_body";
+    let b = "(method_invocation !object) @plain_call";
+    let q = Query::big([a, b].into_iter(), java()).unwrap();
+
+    // `foo()` has no receiver, `this.baz()` has one; only the abstract and
+    // interface methods lack a body.
+    let source = r#"
+        class A {
+            abstract void foo();
+            void bar() { foo(); this.baz(); }
+        }
+        interface I {
+            void qux();
+        }
+    "#;
+    assert_eq!(
+        match_captures(&q, source),
+        vec![
+            (0, 0, "abstract void foo();".into()),
+            (0, 0, "void qux();".into()),
+            (1, 1, "foo()".into()),
+        ]
+    );
+
+    // merging sources must behave like compiling the concatenated query
+    let reference = Query::new(&format!("{a}\n{b}"), java()).unwrap();
+    assert_eq!(
+        match_captures(&q, source),
+        match_captures(&reference, source)
+    );
+}
+
+#[test]
+fn big_matches_negated_fields_from_multi_list_chunks() {
+    // A single chunk can hold several distinct negated lists, and the merge
+    // must shift every one of them, not just the first.
+    let c0 = "(method_declaration !body) @no_body\n(method_invocation !object) @no_object";
+    let c1 = "(method_invocation !type_arguments) @no_type_args";
+    let q = Query::big([c0, c1].into_iter(), java()).unwrap();
+
+    // `foo()` is a receiver-less, type-argument-less call; `this.baz()` has a
+    // receiver; `this.<String>generic()` has both a receiver and type
+    // arguments. Only the abstract and interface methods lack a body.
+    let source = r#"
+        class A {
+            abstract void foo();
+            void bar() {
+                foo();
+                this.baz();
+                this.<String>generic();
+            }
+        }
+        interface I {
+            void qux();
+        }
+    "#;
+    assert_eq!(
+        match_captures(&q, source),
+        vec![
+            (0, 0, "abstract void foo();".into()),
+            (0, 0, "void qux();".into()),
+            (1, 1, "foo()".into()),
+            (2, 2, "foo()".into()),
+            (2, 2, "this.baz()".into()),
+        ]
+    );
+
+    // merging sources must behave like compiling the concatenated query
+    let reference = Query::new(&format!("{c0}\n{c1}"), java()).unwrap();
+    assert_eq!(
+        match_captures(&q, source),
+        match_captures(&reference, source)
+    );
+}
+
+#[test]
+fn big_deduplicates_negated_fields_across_chunks() {
+    // Chunk b repeats chunk a's `!body` list, so the merge must reuse the
+    // already-registered list instead of appending a duplicate, mirroring how
+    // `ts_query__add_negated_fields` dedups within a single compilation.
+    // Deduplication is internal, so this asserts behavioral parity: `Query::big`
+    // must match a `Query::new` over the concatenated sources, which always
+    // compiles the shared list once.
+    let a = "(method_declaration !body) @no_body_a";
+    let b = "(method_invocation !object) @no_object\n(method_declaration !body) @no_body_b";
+    let q = Query::big([a, b].into_iter(), java()).unwrap();
+
+    // `foo()` has no receiver, `this.baz()` has one; only the abstract and
+    // interface methods lack a body.
+    let source = r#"
+        class A {
+            abstract void foo();
+            void bar() { foo(); this.baz(); }
+        }
+        interface I {
+            void qux();
+        }
+    "#;
+    // pattern 0 and 2 are the same `(method_declaration !body)` pattern from
+    // the two chunks (captures `no_body_a`/`no_body_b`); pattern 1 is the
+    // receiver-less method invocation `foo()`.
+    assert_eq!(
+        match_captures(&q, source),
+        vec![
+            (0, 0, "abstract void foo();".into()),
+            (0, 0, "void qux();".into()),
+            (1, 1, "foo()".into()),
+            (2, 2, "abstract void foo();".into()),
+            (2, 2, "void qux();".into()),
+        ]
+    );
+
+    // merging sources must behave like compiling the concatenated query
+    let reference = Query::new(&format!("{a}\n{b}"), java()).unwrap();
+    assert_eq!(
+        match_captures(&q, source),
+        match_captures(&reference, source)
+    );
+}
+
 /// Times compiling a query of `n` identical same-root patterns with
 /// `Query::new`, taking the minimum of `samples` runs after one warmup run.
 fn time_query_new(n: usize, samples: usize, lang: tsq_runner::Language) -> std::time::Duration {

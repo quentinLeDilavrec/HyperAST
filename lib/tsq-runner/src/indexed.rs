@@ -489,16 +489,53 @@ impl NegatedFields {
             .copied()
     }
 
-    pub(crate) fn extend(&self, negated_fields: NegatedFields) -> Vec<u16> {
-        let map = vec![];
-        for n in negated_fields.0 {
-            if n == 0 {
-                continue;
+    /// Appends the incoming concatenated lists to `self` and returns the map
+    /// translating each incoming list id to its id in the merged array:
+    /// `map[old_id]` is where the list that started at `old_id` (in
+    /// `negated_fields`) now starts.
+    ///
+    /// Lists that are already registered in `self` are reused instead of being
+    /// appended, deduplicating like `ts_query__add_negated_fields` does within
+    /// a single compilation.
+    pub(crate) fn extend(&mut self, negated_fields: NegatedFields) -> Vec<u16> {
+        let incoming = negated_fields.0;
+        // The steps only ever reference list starts, so those are the only
+        // map entries that need to be filled.
+        let mut map = vec![0u16; incoming.len()];
+        let mut i = 0;
+        while i < incoming.len() {
+            let start = i;
+            while i < incoming.len() && incoming[i] != 0 {
+                i += 1;
             }
-            dbg!(n);
-            todo!()
+            if i > start {
+                map[start] = self.add_list(&incoming[start..i]);
+            }
+            i += 1; // skip the list's zero terminator
         }
         map
+    }
+
+    /// Registers the list `fields`, reusing the id of an identical existing
+    /// list if there is one, and otherwise appending `fields` followed by its
+    /// zero terminator and returning its start offset.
+    ///
+    /// Mirrors the deduplication of `ts_query__add_negated_fields`. `fields`
+    /// must not be empty: the run at offset 0 is the empty sentinel list.
+    fn add_list(&mut self, fields: &[crate::ffi::TSFieldId]) -> u16 {
+        assert!(!fields.is_empty(), "a negated field list cannot be empty");
+        let mut start = 0;
+        while start < self.0.len() {
+            let len = self.0[start..].iter().take_while(|f| **f != 0).count();
+            if len == fields.len() && self.0[start..start + len] == fields[..] {
+                return num::cast(start).unwrap();
+            }
+            start += len + 1; // skip the run and its terminator
+        }
+        let id = num::cast(self.0.len()).unwrap();
+        self.0.extend_from_slice(fields);
+        self.0.push(0);
+        id
     }
 }
 

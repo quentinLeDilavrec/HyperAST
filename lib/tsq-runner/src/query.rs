@@ -164,7 +164,7 @@ impl CoreQuery {
             pattern_map: indexed::PatternMap(vec![]),
             patterns: indexed::Patterns(vec![]),
             step_offsets: Vec::new(),
-            negated_fields: indexed::NegatedFields(vec![]),
+            negated_fields: indexed::NegatedFields(vec![0]),
             language,
             wildcard_root_pattern_count: MappedPatternId(0),
         }
@@ -2034,6 +2034,87 @@ mod tests {
             text_preds(&q, 1).as_slice(),
             [TextPredicateCapture::MatchString(c, _, _, _)] if *c == CaptureId::new(0)
         ));
+    }
+
+    #[test]
+    fn big_remaps_negated_field_list_ids() {
+        // Chunk c repeats a's negated list (`!name`): merging must reuse the
+        // already-registered list instead of appending a duplicate, mirroring
+        // how `ts_query__add_negated_fields` dedups within one compilation.
+        let a = "(class_declaration !name) @a";
+        let b = "(method_declaration !body) @b";
+        let c = "(class_declaration !name) @c";
+        let q = Query::big([a, b, c].into_iter(), java()).unwrap();
+        let refs = [query(a), query(b), query(c)];
+
+        // A single-field `!field` list has the same shape in every chunk
+        // (`[0, <field id>, 0]`).
+        for r in &refs {
+            assert_eq!(r.negated_fields.0.len(), 3);
+        }
+        assert_eq!(refs[0].negated_fields.0, refs[2].negated_fields.0);
+
+        // c duplicates a's list, so the merged array holds each distinct list
+        // exactly once: the sentinel, `!name`, and `!body`.
+        let name_field = refs[0].negated_fields.0[1];
+        let body_field = refs[1].negated_fields.0[1];
+        assert_ne!(name_field, body_field);
+        assert_eq!(q.negated_fields.0, vec![0, name_field, 0, body_field, 0]);
+
+        // Every step keeps resolving to its own chunk's fields: a's list sits
+        // at offset 1, b's at offset 3, and c's dedups onto a's offset 1.
+        let n_a_steps = refs[0].steps.0.len();
+        let n_b_steps = refs[1].steps.0.len();
+        for (i, s) in q.steps.0.iter().enumerate() {
+            let (orig, ref_neg) = if i < n_a_steps {
+                (
+                    refs[0].steps.0[i].negated_field_list_id,
+                    &refs[0].negated_fields,
+                )
+            } else if i < n_a_steps + n_b_steps {
+                let j = i - n_a_steps;
+                (
+                    refs[1].steps.0[j].negated_field_list_id,
+                    &refs[1].negated_fields,
+                )
+            } else {
+                let j = i - n_a_steps - n_b_steps;
+                (
+                    refs[2].steps.0[j].negated_field_list_id,
+                    &refs[2].negated_fields,
+                )
+            };
+            let expected_id = if orig == 0 {
+                0
+            } else {
+                let list = ref_neg.get(orig).collect::<Vec<_>>();
+                list_offset(&q.negated_fields.0, &list) as u16
+            };
+            assert_eq!(s.negated_field_list_id, expected_id, "step {i}");
+            if let Some(list_id) = s.negated_field_list_id() {
+                assert_eq!(
+                    q.negated_fields.get(list_id).collect::<Vec<_>>(),
+                    ref_neg.get(orig).collect::<Vec<_>>(),
+                    "step {i} resolves to the wrong negated fields"
+                );
+            }
+        }
+    }
+
+    /// Returns the offset at which the zero-terminated run `list` starts in
+    /// `merged`, panicking if it is absent. Scans runs the same way
+    /// `NegatedFields::add_list` does during the merge.
+    fn list_offset(merged: &[u16], list: &[u16]) -> usize {
+        assert!(!list.is_empty());
+        let mut start = 0;
+        while start < merged.len() {
+            let len = merged[start..].iter().take_while(|f| **f != 0).count();
+            if len == list.len() && merged[start..start + len] == list[..] {
+                return start;
+            }
+            start += len + 1; // skip the run and its terminator
+        }
+        panic!("list {list:?} not found in {merged:?}");
     }
 
     /// Mirrors the layout of a 3-pattern query (rooted, wildcard-rooted,

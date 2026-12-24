@@ -138,11 +138,11 @@ impl QueryStep {
         self.alternative_index().map(|x| x.sub(stepid))
     }
 
-    pub(crate) fn remap_negative_fields(&mut self, _neg_map: &[u16]) {
-        let Some(_i) = self.negated_field_list_id() else {
+    pub(crate) fn remap_negative_fields(&mut self, neg_map: &[u16]) {
+        let Some(i) = self.negated_field_list_id() else {
             return;
         };
-        todo!();
+        self.negated_field_list_id = neg_map[i as usize];
     }
 
     pub(crate) fn remap_imm_pred(&mut self, imm_pred_offset: usize) {

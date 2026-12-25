@@ -128,6 +128,29 @@ impl ImmediatePredicates {
         self.steps.push((target, value_idx));
         Ok(())
     }
+
+    pub(crate) fn extend(&mut self, immediate_preds: ImmediatePredicates, step_offset: StepId) {
+        let mut imm_pred_map = Vec::with_capacity(immediate_preds.predicates.len());
+        for pred in immediate_preds.predicates {
+            let idx = match self.predicates.iter().position(|x| x == &pred) {
+                Some(idx) => idx,
+                None => {
+                    self.predicates.push(pred);
+                    self.predicates.len() - 1
+                }
+            };
+            imm_pred_map.push(idx);
+        }
+
+        // The chunk's steps are appended at `step_offset`, so the
+        // predicate attachments recorded for them shift along; `(step,
+        // predicate)` pairs are applied to the merged steps by
+        // `from_parts_impl`. This is also what attaches the predicates at
+        // all: raw FFI steps never carry the `is_immediate_pred` flag.
+        for (s, i) in immediate_preds.steps {
+            self.steps.push((s + step_offset, imm_pred_map[i]));
+        }
+    }
 }
 
 pub(crate) fn make_predicate(

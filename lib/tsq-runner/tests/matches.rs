@@ -316,3 +316,36 @@ fn big_matches_large_generated_query() {
     expected.sort();
     assert_eq!(match_captures(&q, source), expected);
 }
+
+#[test]
+fn big_matches_immediate_predicates_end_to_end() {
+    // `#EQ?`-style immediate predicates constrain the node they are attached
+    // to at match time. Two chunks share the same `(#EQ? "foo")` predicate, so
+    // the merge must attach each chunk's predicate to its (shifted) steps and
+    // deduplicate the shared predicate onto one entry.
+    let a = "(identifier) @a (#EQ? \"foo\")";
+    let b = "(identifier) @b (#EQ? \"foo\")\n(string_literal) @s (#EQ? \"\\\"hi\\\"\")";
+    let q = Query::big([a, b].into_iter(), java()).unwrap();
+
+    let source = r#"class T { int foo; int bar; String s = "hi"; }"#;
+    // Only `foo` satisfies `(#EQ? "foo")` among the identifiers (T, foo, bar,
+    // s), and only the `"hi"` literal satisfies the string predicate; a query
+    // without the predicates attached would match all of them. Pattern ids are
+    // raw `PatternId`s, so the predicate-only patterns (one per `#EQ?`)
+    // interleave at 1 and 3 between the real patterns 0, 2 and 4.
+    assert_eq!(
+        match_captures(&q, source),
+        vec![
+            (0, 0, "foo".into()),
+            (2, 1, "foo".into()),
+            (4, 2, "\"hi\"".into())
+        ]
+    );
+
+    // merging sources must behave like compiling the concatenated query
+    let reference = Query::new(&format!("{a}\n{b}"), java()).unwrap();
+    assert_eq!(
+        match_captures(&q, source),
+        match_captures(&reference, source)
+    );
+}

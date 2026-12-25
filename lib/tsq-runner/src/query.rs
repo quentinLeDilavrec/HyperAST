@@ -948,15 +948,9 @@ impl Query {
             for s in cor.steps.iter_mut() {
                 s.remap_negative_fields(&neg_map);
             }
-            let imm_pred_offset = immediate_predicates.predicates.len();
-            immediate_predicates
-                .predicates
-                .extend(immediate_preds.predicates);
-            // TODO dedup imm preds
 
-            for s in cor.steps.iter_mut() {
-                s.remap_imm_pred(imm_pred_offset);
-            }
+            immediate_predicates.extend(immediate_preds, step_offset);
+
             core.steps.extend(cor.steps);
             for quant in cor_predicates.capture_quantifiers_vec {
                 let mut q = vec![CaptureQuantifier::Zero; core_predicates.capture_names.len()];
@@ -2099,6 +2093,40 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn big_shares_immediate_predicates_by_value_and_attaches_steps() {
+        // Chunk b repeats chunk a's `(#EQ? "foo")` predicate: merging must
+        // reuse the already-registered predicate instead of appending a
+        // duplicate, mirroring how `ImmediatePredicates::push` dedups within
+        // one compilation.
+        let a = "(identifier) @a (#EQ? \"foo\")";
+        let b = "(identifier) @b (#EQ? \"foo\")\n(string_literal) @s (#EQ? \"\\\"hi\\\"\")";
+        let q = Query::big([a, b].into_iter(), java()).unwrap();
+        let reference = query(&format!("{a}\n{b}"));
+
+        // Dedup across chunks: `(#EQ? "foo")` is shared, `(#EQ? "\"hi\"")`
+        // is only in chunk b, exactly like `Query::new` dedups equal
+        // predicates within one compilation.
+        assert_eq!(q.immediate_predicates.len(), 2);
+        assert_eq!(q.immediate_predicates, reference.immediate_predicates);
+
+        // Each predicate is attached to its chunk's (shifted) steps, at the
+        // same positions as in the concatenated reference: steps 0 and 3 (the
+        // `(identifier)` steps of chunks a and b) carry predicate 0, step 6
+        // (the `(string_literal)` step) carries predicate 1. Without the
+        // attachment, no step would be flagged at all.
+        let flagged = |q: &Query| {
+            q.steps
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.has_immediate_pred())
+                .map(|(i, s)| (i, s.immediate_pred().unwrap()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(flagged(&q), flagged(&reference));
+        assert_eq!(flagged(&q), vec![(0, 0), (3, 0), (6, 1)]);
     }
 
     /// Returns the offset at which the zero-terminated run `list` starts in

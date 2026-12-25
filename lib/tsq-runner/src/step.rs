@@ -144,21 +144,6 @@ impl QueryStep {
         };
         self.negated_field_list_id = neg_map[i as usize];
     }
-
-    pub(crate) fn remap_imm_pred(&mut self, imm_pred_offset: usize) {
-        if !self.has_immediate_pred() {
-            return;
-        }
-        if self.capture_ids[1] == super::indexed::CaptureId::NONE {
-            assert!(imm_pred_offset < u16::MAX as usize);
-            self.capture_ids[2].0 = self.capture_ids[2]
-                .0
-                .checked_add(imm_pred_offset as u16)
-                .unwrap();
-        } else {
-            unreachable!()
-        }
-    }
 }
 
 impl QueryStep {
